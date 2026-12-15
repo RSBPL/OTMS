@@ -2,112 +2,171 @@
 @attribute [Authorize]
 @inject OtmsRepository Repo
 @inject ToastService Toasts
+@inject IJSRuntime JS
+@inject IConfiguration Config
+@using System.Text.Json
+@implements IDisposable
 
-<PageTitle>Dashboard â€¢ OTMS</PageTitle>
+<PageTitle>Dashboard • OTMS</PageTitle>
 
-<PageHeader Title="Dashboard" Subtitle="Same OTMS workflow and live data, with a clean modern layout.">
-    <a class="btn btn-primary" href="/operation/pre-registration">+ Pre-registration</a>
-    <a class="btn btn-outline-primary" href="/operation/registration">Registrations</a>
-</PageHeader>
+<div class="page-header page-hero">
+    <div>
+        <h1>Dashboard</h1>
+        <p class="page-subtitle">Organ transplants, registrations and your daily work — all in one place.</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-primary" href="/operation/pre-registration"><i class="fa fa-plus me-1"></i> Pre-registration</a>
+        <a class="btn btn-outline-primary" href="/operation/registration-list"><i class="fa fa-list me-1"></i> Registrations</a>
+    </div>
+</div>
 
-@if (_counts is null)
+@if (_counts is null && _countsError is null)
 {
-    <div class="card card-body text-muted">Loading dashboard data from the OTMS database.</div>
+    <div class="card card-body text-muted"><i class="fa fa-spinner fa-spin me-2"></i>Loading dashboard data from the OTMS database...</div>
+}
+else if (_countsError is not null)
+{
+    <div class="alert alert-danger d-flex align-items-center gap-2">
+        <span>Could not load dashboard data: @_countsError</span>
+        <button class="btn btn-sm btn-outline-danger ms-auto" @onclick="LoadAllAsync" disabled="@_busy"><i class="fa fa-refresh me-1"></i>Try again</button>
+    </div>
 }
 else
 {
     <div class="row g-3 mb-4">
-        <div class="col-sm-6 col-xl-3"><StatCard Label="Pre-registrations" Value="@_counts.I("PreRegCount")" Icon="PR" Tone="primary" /></div>
-        <div class="col-sm-6 col-xl-3"><StatCard Label="Recipients" Value="@_counts.I("RecipientCount")" Icon="RC" Tone="success" /></div>
-        <div class="col-sm-6 col-xl-3"><StatCard Label="Donors" Value="@_counts.I("DonorCount")" Icon="DN" Tone="info" /></div>
-        <div class="col-sm-6 col-xl-3"><StatCard Label="Counselling" Value="@_counts.I("CounsellingCount")" Icon="CO" Tone="warning" /></div>
-        <div class="col-sm-6 col-xl-3"><StatCard Label="Authorisations" Value="@_counts.I("AuthorisationCount")" Icon="AU" Tone="primary" /></div>
-        <div class="col-sm-6 col-xl-3"><StatCard Label="Allocations" Value="@_counts.I("AllocationCount")" Icon="AL" Tone="success" /></div>
-        <div class="col-sm-6 col-xl-3"><StatCard Label="Transplants" Value="@_counts.I("TransplantCount")" Icon="TR" Tone="danger" /></div>
-        <div class="col-sm-6 col-xl-3"><StatCard Label="Approved registrations" Value="@_counts.I("ApprovedCount")" Icon="OK" Tone="info" /></div>
+        <div class="col-sm-6 col-xl-3"><StatCard Label="Pre-registrations" Value="@_counts!.I("PreRegistrations")" Icon="PR" Tone="primary" /></div>
+        <div class="col-sm-6 col-xl-3"><StatCard Label="Recipients" Value="@_counts.I("Recipients")" Icon="RC" Tone="success" /></div>
+        <div class="col-sm-6 col-xl-3"><StatCard Label="Donors" Value="@_counts.I("Donors")" Icon="DN" Tone="info" /></div>
+        <div class="col-sm-6 col-xl-3"><StatCard Label="Counselling" Value="@_counts.I("Counselling")" Icon="CO" Tone="warning" /></div>
+        <div class="col-sm-6 col-xl-3"><StatCard Label="Authorisations" Value="@_counts.I("Authorisations")" Icon="AU" Tone="primary" /></div>
+        <div class="col-sm-6 col-xl-3"><StatCard Label="Allocations" Value="@_counts.I("Allocations")" Icon="AL" Tone="success" /></div>
+        <div class="col-sm-6 col-xl-3"><StatCard Label="Transplants" Value="@_counts.I("Transplants")" Icon="TR" Tone="danger" /></div>
+        <div class="col-sm-6 col-xl-3"><StatCard Label="Approved pre-registrations" Value="@_counts.I("ApprovedPreRegs")" Icon="OK" Tone="info" /></div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
+            <span><i class="fa fa-bar-chart me-2 text-primary"></i>Organ transplant by @HospitalName @_year</span>
+            <div class="d-flex gap-2 align-items-center flex-wrap">
+                <div class="btn-group btn-group-sm" role="group" aria-label="Chart type">
+                    <button type="button" class="btn chart-type-btn @(_chartType == "Column" ? "btn-primary" : "btn-outline-primary")" @onclick='() => SetChartType("Column")' title="Column chart"><i class="fa fa-bar-chart"></i></button>
+                    <button type="button" class="btn chart-type-btn @(_chartType == "Line" ? "btn-primary" : "btn-outline-primary")" @onclick='() => SetChartType("Line")' title="Line chart"><i class="fa fa-line-chart"></i></button>
+                    <button type="button" class="btn chart-type-btn @(_chartType == "Area" ? "btn-primary" : "btn-outline-primary")" @onclick='() => SetChartType("Area")' title="Area chart"><i class="fa fa-area-chart"></i></button>
+                    <button type="button" class="btn chart-type-btn @(_chartType == "Pie" ? "btn-primary" : "btn-outline-primary")" @onclick='() => SetChartType("Pie")' title="Pie chart"><i class="fa fa-pie-chart"></i></button>
+                </div>
+                <select class="form-select form-select-sm" style="width:auto;min-width:110px" @onchange="OnYearChanged" aria-label="Year">
+                    @foreach (var y in Years)
+                    {
+                        var selected = y == _year;
+                        <option value="@y" selected="@selected">@y</option>
+                    }
+                </select>
+                <select class="form-select form-select-sm" style="width:auto;min-width:140px" @onchange="OnMonthChanged" aria-label="Month">
+                    @if (_month == 0)
+                    {
+                        <option value="0" selected>All months</option>
+                    }
+                    else
+                    {
+                        <option value="0">All months</option>
+                    }
+                    @for (var m = 1; m <= 12; m++)
+                    {
+                        var name = MonthFull[m - 1];
+                        if (m == _month)
+                        {
+                            <option value="@m" selected>@name</option>
+                        }
+                        else
+                        {
+                            <option value="@m">@name</option>
+                        }
+                    }
+                </select>
+                <button class="btn btn-sm btn-outline-primary" @onclick="LoadChartAsync" disabled="@_chartLoading"><i class="fa fa-refresh me-1"></i>@(_chartLoading ? "Loading..." : "Refresh")</button>
+            </div>
+        </div>
+        <div class="card-body">
+            @if (_chartError is not null)
+            {
+                <div class="alert alert-danger mb-0">@_chartError</div>
+            }
+            else if (_chartLoading && _chartDataJson is null)
+            {
+                <div class="text-muted py-5 text-center"><i class="fa fa-spinner fa-spin me-2"></i>Loading chart data...</div>
+            }
+            else if (_chartDataJson is null || _chartDataJson == "[]")
+            {
+                <div class="text-muted py-5 text-center"><i class="fa fa-info-circle me-2"></i>No transplant data found for @_year.</div>
+            }
+            else
+            {
+                <div id="container" style="width:100%;height:440px;"></div>
+                <div class="small text-muted mt-2">Click a column to see the patient list for that month.</div>
+            }
+        </div>
+        @if (_chartRows.Count > 0)
+        {
+            <div class="card-footer bg-white border-top">
+                <div class="d-flex flex-wrap gap-3">
+                    @foreach (var r in _chartRows)
+                    {
+                        var total = 0;
+                        foreach (var m in MonthKeys) total += r.I(m);
+                        <span class="small"><span class="legend-dot" style="background:@ColorFor(r.S("BodyPart"))"></span>@r.S("BodyPart"): <strong>@total</strong></span>
+                    }
+                    <span class="small text-muted ms-auto">Total transplants in @_year: <strong>@_chartRows.Sum(r => MonthKeys.Sum(m => r.I(m)))</strong></span>
+                </div>
+            </div>
+        }
     </div>
 
     <div class="row g-3 mb-4">
         <div class="col-lg-8">
             <div class="card h-100">
-                <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
-                    <span>Organ transplant summary</span>
-                    <div class="d-flex gap-2 align-items-center flex-wrap">
-                        <select class="form-select form-select-sm" style="width:auto;min-width:110px" @bind="_year">
-                            @for (var y = DateTime.Now.Year; y >= DateTime.Now.Year - 5; y--)
-                            {
-                                <option value="@y">@y</option>
-                            }
-                        </select>
-                        <select class="form-select form-select-sm" style="width:auto;min-width:140px" @bind="_month">
-                            <option value="0">All months</option>
-                            <option value="1">January</option>
-                            <option value="2">February</option>
-                            <option value="3">March</option>
-                            <option value="4">April</option>
-                            <option value="5">May</option>
-                            <option value="6">June</option>
-                            <option value="7">July</option>
-                            <option value="8">August</option>
-                            <option value="9">September</option>
-                            <option value="10">October</option>
-                            <option value="11">November</option>
-                            <option value="12">December</option>
-                        </select>
-                        <button class="btn btn-sm btn-outline-primary" @onclick="LoadChartAsync" disabled="@_chartLoading">@(_chartLoading ? "Loading..." : "Refresh")</button>
-                    </div>
-                </div>
-                <div class="card-body">
-                    @if (_chartError is not null)
-                    {
-                        <div class="text-danger">@_chartError</div>
-                    }
-                    else if (_chartLoading)
-                    {
-                        <div class="text-muted">Loading chart data...</div>
-                    }
-                    else if (_chartRows.Count == 0)
-                    {
-                        <div class="text-muted">No transplant data found for the selected period.</div>
-                    }
-                    else
-                    {
-                        <div class="table-responsive">
-                            <table class="table table-sm align-middle mb-0">
-                                <thead>
-                                    <tr>
-                                        <th>Body part</th>
-                                        <th style="width:55%">Volume</th>
-                                        <th class="text-end">Count</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var r in _chartRows)
+                <div class="card-header">Body part summary</div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Body part</th>
+                                    <th style="width:55%">Allocations</th>
+                                    <th class="text-end">Count</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @if (_bodyParts.Count == 0)
+                                {
+                                    <tr><td colspan="3" class="text-center text-muted py-4">No body part data found.</td></tr>
+                                }
+                                else
+                                {
+                                    @foreach (var r in _bodyParts)
                                     {
-                                        var count = r.I("TotalCount");
-                                        var pct = _maxCount <= 0 ? 0 : (int)Math.Round((count * 100.0) / _maxCount);
+                                        var count = r.I("Cnt");
+                                        var pct = _maxBody <= 0 ? 0 : (int)Math.Round((count * 100.0) / _maxBody);
                                         <tr>
                                             <td class="fw-semibold">@r.S("BodyPart")</td>
                                             <td>
                                                 <div class="progress" style="height:10px;">
-                                                    <div class="progress-bar" role="progressbar" style="width:@pct%"></div>
+                                                    <div class="progress-bar bg-primary" role="progressbar" style="width:@pct%"></div>
                                                 </div>
                                             </td>
                                             <td class="text-end">@count</td>
                                         </tr>
                                     }
-                                </tbody>
-                            </table>
-                        </div>
-                        <div class="small text-muted mt-2">Source: live OTMS `dashboardChartData` (same data as old dashboard).</div>
-                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>
 
         <div class="col-lg-4">
             <div class="card h-100">
-                <div class="card-header">Quick actions</div>
+                <div class="card-header"><i class="fa fa-bolt me-2 text-primary"></i>Quick actions</div>
                 <div class="card-body d-grid gap-2">
                     <a class="btn btn-light text-start border" href="/operation/pre-registration">Pre Registration</a>
                     <a class="btn btn-light text-start border" href="/operation/registration">New registration</a>
@@ -116,14 +175,18 @@ else
                     <a class="btn btn-light text-start border" href="/reports/mrd">MRD Data</a>
                     <a class="btn btn-light text-start border" href="/masters/doctors">Doctor master</a>
                 </div>
+                <div class="card-footer bg-white border-top">
+                    <div class="small text-muted">New recipients this week</div>
+                    <div class="h4 mb-0">@_counts.I("NewThisWeek")</div>
+                </div>
             </div>
         </div>
     </div>
 
     <div class="card">
         <div class="card-header d-flex justify-content-between align-items-center">
-            <span>Recent registrations</span>
-            <a class="small" href="/operation/registration-list">Open registration list</a>
+            <span><i class="fa fa-clock-o me-2 text-primary"></i>Recent registrations</span>
+            <a class="small text-decoration-none" href="/operation/registration-list">Open registration list <i class="fa fa-arrow-right ms-1"></i></a>
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
@@ -133,27 +196,29 @@ else
                             <th>Date</th>
                             <th>Case</th>
                             <th>Recipient</th>
-                            <th>Type</th>
-                            <th>Body part</th>
-                            <th>Status</th>
+                            <th>UHID</th>
+                            <th>Gender</th>
+                            <th>Blood group</th>
+                            <th>Unit</th>
                         </tr>
                     </thead>
                     <tbody>
                         @if (_recent.Count == 0)
                         {
-                            <tr><td colspan="6" class="text-center text-muted py-4">No recent registrations found.</td></tr>
+                            <tr><td colspan="7" class="text-center text-muted py-4">No recent registrations found.</td></tr>
                         }
                         else
                         {
                             @foreach (var r in PagedRecent)
                             {
                                 <tr>
-                                    <td>@r.S("DateOfRegistration")</td>
+                                    <td>@r.DateStr("CreateDate", "dd-MM-yyyy")</td>
                                     <td><a href="/operation/registration-list?caseId=@Uri.EscapeDataString(r.S("CaseId"))" class="fw-semibold text-decoration-none">@r.S("CaseId")</a></td>
-                                    <td>@r.S("RecipientName")</td>
-                                    <td>@r.S("RecipientType")</td>
-                                    <td>@r.S("BodyPartName")</td>
-                                    <td><StatusBadge Status="@r.S("Status")" /></td>
+                                    <td>@r.S("Name")</td>
+                                    <td>@r.S("UHID")</td>
+                                    <td>@r.S("Gender")</td>
+                                    <td>@r.S("BloodGroup")</td>
+                                    <td>@r.S("Unitcode")</td>
                                 </tr>
                             }
                         }
@@ -161,33 +226,166 @@ else
                 </table>
             </div>
         </div>
+        @if (_recent.Count > PageSize)
+        {
+            <div class="card-footer bg-white border-top">
+                <TablePager Page="@_recentPage" PageSize="@PageSize" Total="@_recent.Count" PageChanged="p => _recentPage = p" />
+            </div>
+        }
+    </div>
+}
+
+@if (_showPatientModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" style="background:rgba(0,0,0,.45)">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="fa fa-user me-2 text-primary"></i>@_modalTitle</h5>
+                    <div class="d-flex gap-2 align-items-center">
+                        <select class="form-select form-select-sm" style="width:auto" @onchange="OnModalBodyPartChanged" aria-label="Body part">
+                            <option value="All" selected="@(_modalBodyPart == "All")">All</option>
+                            @foreach (var b in _bodyPartNames)
+                            {
+                                <option value="@b" selected="@(_modalBodyPart == b)">@b</option>
+                            }
+                        </select>
+                        <button type="button" class="btn btn-sm btn-outline-success" @onclick="DownloadPatientsExcel" disabled="@(_patientRows.Count == 0)"><i class="fa fa-file-excel-o me-1"></i>Excel</button>
+                        <button type="button" class="btn-close" @onclick="ClosePatientModal" aria-label="Close"></button>
+                    </div>
+                </div>
+                <div class="modal-body p-0">
+                    <div class="table-responsive" style="max-height:55vh;overflow:auto">
+                        <table class="table table-bordered table-hover align-middle mb-0">
+                            <thead class="table-light" style="position:sticky;top:0">
+                                <tr>
+                                    <th>#</th>
+                                    <th>Case ID</th>
+                                    <th>UHID</th>
+                                    <th>Name</th>
+                                    <th>Gender</th>
+                                    <th>Date of Birth</th>
+                                    <th>Body Part</th>
+                                    <th>Registration Date</th>
+                                    <th>Transplant Date</th>
+                                    <th>Consultant</th>
+                                    <th>Physician</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @if (_patientLoading)
+                                {
+                                    <tr><td colspan="11" class="text-center text-muted py-4"><i class="fa fa-spinner fa-spin me-2"></i>Loading patients...</td></tr>
+                                }
+                                else if (_patientRows.Count == 0)
+                                {
+                                    <tr><td colspan="11" class="text-center text-muted py-4">No patients found for this month.</td></tr>
+                                }
+                                else
+                                {
+                                    var i = 1;
+                                    @foreach (var r in _patientRows)
+                                    {
+                                        <tr>
+                                            <td>@i</td>
+                                            <td>@r.S("CaseId")</td>
+                                            <td>@r.S("Uhid")</td>
+                                            <td>@r.S("Name")</td>
+                                            <td>@r.S("Gender")</td>
+                                            <td>@r.S("DateOfBirth")</td>
+                                            <td>@r.S("BodyPart")</td>
+                                            <td>@r.S("RegistrationDate")</td>
+                                            <td>@r.S("TransplantDate")</td>
+                                            <td>@r.S("ConsultantName")</td>
+                                            <td>@r.S("PhysicianName")</td>
+                                        </tr>
+                                        i++;
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <span class="small text-muted me-auto">@_patientRows.Count patient(s)</span>
+                    <button type="button" class="btn btn-secondary" @onclick="ClosePatientModal">Close</button>
+                </div>
+            </div>
+        </div>
     </div>
 }
 
 @code {
     private Row? _counts;
+    private string? _countsError;
     private List<Row> _recent = new();
     private int _recentPage = 1;
     private const int PageSize = 7;
     private List<Row> PagedRecent => _recent.Skip((_recentPage - 1) * PageSize).Take(PageSize).ToList();
+
     private List<Row> _chartRows = new();
+    private List<Row> _bodyParts = new();
+    private List<string> _bodyPartNames = new();
+    private int _maxBody;
     private string? _chartError;
     private bool _chartLoading;
+    private bool _busy;
+    private string? _chartDataJson;
+    private string _chartType = "Column";
     private int _year = DateTime.Now.Year;
     private int _month = 0;
-    private int _maxCount;
+
+    private bool _showPatientModal;
+    private bool _patientLoading;
+    private string _modalTitle = string.Empty;
+    private string _modalMonthKey = string.Empty;
+    private string _modalBodyPart = "All";
+    private List<Row> _patientRows = new();
+
+    private DotNetObjectReference<Home>? _dotNetRef;
+
+    private static readonly string[] MonthKeys = { "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec" };
+    private static readonly string[] MonthFull = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
+    private static readonly string[] MonthShort = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+
+    private string HospitalName => Config["HospitalName"] ?? "Maringo";
+
+    private IEnumerable<int> Years
+    {
+        get
+        {
+            var current = DateTime.Now.Year;
+            for (var y = current; y >= current - 5; y--) yield return y;
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
+        _dotNetRef = DotNetObjectReference.Create(this);
+        await LoadAllAsync();
+    }
+
+    private async Task LoadAllAsync()
+    {
+        _busy = true;
+        _countsError = null;
         try
         {
             _counts = await Repo.DashboardCountsAsync();
-            _recent = await Repo.RecentRecipientsAsync(8);
+            _recent = await Repo.RecentRecipientsAsync(20);
+            _bodyParts = await Repo.BodyPartSummaryAsync();
+            _maxBody = _bodyParts.Count == 0 ? 0 : _bodyParts.Max(r => r.I("Cnt"));
+            _bodyPartNames = _bodyParts.Select(r => r.S("BodyPart")).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct().ToList();
             await LoadChartAsync();
         }
         catch (Exception ex)
         {
+            _countsError = ex.Message;
             Toasts.ShowError("Could not load dashboard data: " + ex.Message);
+        }
+        finally
+        {
+            _busy = false;
         }
     }
 
@@ -197,33 +395,177 @@ else
         _chartError = null;
         try
         {
-            var rows = await Repo.DashboardChartDataAsync("Column", _year, _month);
-            // dashboardChartData returns monthly columns (jan..dec) per body part; aggregate to totals for a simple modern view.
-            _chartRows = rows.Select(r =>
-            {
-                int total = 0;
-                foreach (var m in new[] { "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec" })
-                    total += r.I(m);
-                // also handle Pie shape (OrganCount/BodyPart)
-                if (total == 0 && r.I("OrganCount") > 0) total = r.I("OrganCount");
-                var row = new Row();
-                row["BodyPart"] = r.S("BodyPart");
-                row["TotalCount"] = total;
-                return row;
-            }).Where(r => r.I("TotalCount") > 0 || !string.IsNullOrWhiteSpace(r.S("BodyPart")))
-              .OrderByDescending(r => r.I("TotalCount"))
-              .ToList();
-
-            _maxCount = _chartRows.Count == 0 ? 0 : _chartRows.Max(r => r.I("TotalCount"));
+            var rows = await Repo.DashboardChartDataAsync(_chartType, _year, _month);
+            _chartRows = rows;
+            _chartDataJson = await Repo.GetDashboardChartJsonAsync(_chartType, _year, _month);
         }
         catch (Exception ex)
         {
             _chartError = "Could not load chart data: " + ex.Message;
             _chartRows = new();
+            _chartDataJson = null;
         }
         finally
         {
             _chartLoading = false;
         }
+        await RenderChartAsync();
+    }
+
+    private string[] VisibleMonths()
+    {
+        if (_month >= 1 && _month <= 12) return new[] { MonthShort[_month - 1] };
+        return MonthShort;
+    }
+
+    private async Task RenderChartAsync()
+    {
+        if (_chartDataJson is null || _chartDataJson == "[]") return;
+        try
+        {
+            var months = VisibleMonths();
+            await JS.InvokeVoidAsync("renderOtmsChart", _chartType, _year.ToString(), HospitalName, months, _chartDataJson);
+        }
+        catch (Exception ex)
+        {
+            _chartError = "Chart could not be drawn: " + ex.Message;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await InitDotNetHelperAsync();
+            await RenderChartAsync();
+        }
+        else if (!_chartLoading && _chartDataJson is not null && _chartDataJson != "[]")
+        {
+            await RenderChartAsync();
+        }
+    }
+
+    private async Task InitDotNetHelperAsync()
+    {
+        if (_dotNetRef is null) return;
+        try
+        {
+            await JS.InvokeVoidAsync("eval",
+                "window.__otmsDashDotNet = arguments[0]; window.dotNetHelper = { invokeMethodAsync: function(m, a, b) { return window.__otmsDashDotNet.invokeMethodAsync(m, a, b); } };", _dotNetRef);
+        }
+        catch { }
+    }
+
+    private async Task SetChartType(string type)
+    {
+        _chartType = type;
+        await LoadChartAsync();
+    }
+
+    private async Task OnYearChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(Convert.ToString(e.Value), out var y)) _year = y;
+        await LoadChartAsync();
+    }
+
+    private async Task OnMonthChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(Convert.ToString(e.Value), out var m)) _month = m;
+        await LoadChartAsync();
+    }
+
+    private string ColorFor(string bodyPart)
+    {
+        var idx = Math.Abs(bodyPart.GetHashCode()) % 10;
+        var colors = new[] { "#1d6fb8", "#f59e0b", "#28a745", "#dc3545", "#6f42c1", "#17a2b8", "#fd7e14", "#20c997", "#6c757d", "#e83e8c" };
+        return colors[idx];
+    }
+
+    [JSInvokable]
+    public async Task OnChartPoint(string category, string seriesName)
+    {
+        if (string.IsNullOrWhiteSpace(category)) return;
+        var monthShort = category.Trim();
+        if (!MonthShort.Contains(monthShort, StringComparer.OrdinalIgnoreCase)) return;
+        _modalMonthKey = monthShort;
+        _modalTitle = monthShort + " - " + _year;
+        _modalBodyPart = !string.IsNullOrWhiteSpace(seriesName) && _bodyPartNames.Contains(seriesName) ? seriesName : "All";
+        _showPatientModal = true;
+        await LoadPatientsAsync();
+        StateHasChanged();
+    }
+
+    private async Task OnModalBodyPartChanged(ChangeEventArgs e)
+    {
+        _modalBodyPart = Convert.ToString(e.Value) ?? "All";
+        await LoadPatientsAsync();
+    }
+
+    private async Task LoadPatientsAsync()
+    {
+        _patientLoading = true;
+        _patientRows = new();
+        try
+        {
+            var json = await Repo.GetTransplantSummaryJsonAsync(_year, _modalMonthKey, _modalBodyPart);
+            using var doc = JsonDocument.Parse(json ?? "[]");
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in doc.RootElement.EnumerateArray())
+                {
+                    var row = new Row();
+                    foreach (var p in el.EnumerateObject())
+                        row[p.Name] = p.Value.ValueKind == JsonValueKind.Null ? null : p.Value.ToString();
+                    _patientRows.Add(row);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not load patients: " + ex.Message);
+        }
+        finally
+        {
+            _patientLoading = false;
+        }
+    }
+
+    private void ClosePatientModal()
+    {
+        _showPatientModal = false;
+        _patientRows = new();
+    }
+
+    private async Task DownloadPatientsExcel()
+    {
+        if (_patientRows.Count == 0) return;
+        var rows = _patientRows.Select(r => new
+        {
+            CaseId = r.S("CaseId"),
+            Uhid = r.S("Uhid"),
+            Name = r.S("Name"),
+            Gender = r.S("Gender"),
+            DateOfBirth = r.S("DateOfBirth"),
+            BodyPart = r.S("BodyPart"),
+            RegistrationDate = r.S("RegistrationDate"),
+            TransplantDate = r.S("TransplantDate"),
+            ConsultantName = r.S("ConsultantName"),
+            PhysicianName = r.S("PhysicianName")
+        }).ToList();
+        try
+        {
+            var json = JsonSerializer.Serialize(rows);
+            await JS.InvokeVoidAsync("eval",
+                "var rows = " + json + "; var html = '<table border=\"1\"><tr><th>#</th><th>Case ID</th><th>UHID</th><th>Name</th><th>Gender</th><th>Date of Birth</th><th>Body Part</th><th>Registration Date</th><th>Transplant Date</th><th>Consultant</th><th>Physician</th></tr>'; rows.forEach(function(r,i){ html += '<tr><td>'+(i+1)+'</td><td>'+(r.CaseId||'')+'</td><td>'+(r.Uhid||'')+'</td><td>'+(r.Name||'')+'</td><td>'+(r.Gender||'')+'</td><td>'+(r.DateOfBirth||'')+'</td><td>'+(r.BodyPart||'')+'</td><td>'+(r.RegistrationDate||'')+'</td><td>'+(r.TransplantDate||'')+'</td><td>'+(r.ConsultantName||'')+'</td><td>'+(r.PhysicianName||'')+'</td></tr>'; }); html += '</table>'; window.open('data:application/vnd.ms-excel,' + encodeURIComponent(html));");
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Excel download failed: " + ex.Message);
+        }
+    }
+
+    public void Dispose()
+    {
+        _dotNetRef?.Dispose();
     }
 }

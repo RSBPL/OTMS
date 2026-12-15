@@ -3256,3 +3256,7 @@ table.pr-table {
         animation: none;
     }
 }
+
+/* ---------------------------------------------------------------- dashboard (Home) */
+.legend-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.chart-type-btn{min-width:36px}

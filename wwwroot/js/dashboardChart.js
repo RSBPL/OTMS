@@ -1,160 +1,77 @@
 "use strict";
 (function () {
+    var COLORS = ['#1d6fb8', '#f59e0b', '#28a745', '#dc3545', '#6f42c1', '#17a2b8', '#fd7e14', '#20c997', '#6c757d', '#e83e8c'];
+
     function byId(id) { return document.getElementById(id); }
 
-    function getUrl() {
-        return "/api/dashboard/";
-    }
+    function render(chartType, year, hospital, monthsVisible) {
+        var container = byId('container');
+        if (!container || !window.Highcharts) return;
+        var chart = Highcharts.charts && Highcharts.charts[Highcharts.docIndex - 1];
+        if (chart) { try { chart.destroy(); } catch (e) { } }
+        container.innerHTML = '';
 
-    function httpGet(url, params) {
-        return $.ajax({
-            url: $.trim(url),
-            type: "GET",
-            data: params,
-            dataType: "json"
-        });
-    }
+        if (!window.__otmsDashData) return;
+        var data = window.__otmsDashData;
+        var title = 'Organ Transplant by ' + (hospital || '') + ' ' + year;
 
-    function ensureYears() {
-        var ddl = byId("ddlYear");
-        if (!ddl || ddl.options.length > 0) return;
-        var year = new Date().getFullYear();
-        for (var i = 0; i < 6; i++) {
-            var y = year - i;
-            var opt = document.createElement("option");
-            opt.value = y;
-            opt.text = y;
-            ddl.appendChild(opt);
-        }
-    }
-
-    function closeMsgBox() { }
-
-    function MessageBox(msg) { console.error(msg); }
-
-    function Area(jsonData, chartType) { CommonCharts(jsonData, chartType); }
-    function Line(jsonData, chartType) { CommonCharts(jsonData, chartType); }
-    function Column(jsonData, chartType) { CommonCharts(jsonData, chartType); }
-
-    function Pie(jsonData, chartType) {
-        Highcharts.chart('container', {
-            chart: { plotBackgroundColor: null, plotBorderWidth: null, plotShadow: false, type: chartType.toLowerCase(), zoomType: 'xy' },
-            title: { text: 'Organ Transplant by - ' + $("#ddlYear").val() },
-            tooltip: { formatter: function () { return '<b>' + this.point.name + '</b>: ' + this.point.y; } },
-            plotOptions: {
-                pie: {
-                    allowPointSelect: true, cursor: 'pointer',
-                    dataLabels: { enabled: true, format: '<b>{point.name}</b>: {point.y}', style: { color: (Highcharts.theme && Highcharts.theme.contrastTextColor) || 'black' } },
-                    showInLegend: true
-                }
-            },
-            series: [{ name: 'Organ Transplant', data: jsonData }],
-            credits: { enabled: false }
-        }, function (chart) {
-            if (!chart.series[0] || chart.series[0].data.length === 0) {
-                chart.renderer.text('No Data Available', Math.max(40, chart.chartWidth / 2.6), 200)
-                    .css({ color: '#dddddd', fontSize: '30px' }).add();
+        function onClick(point) {
+            if (window.dotNetHelper && point && point.category) {
+                window.dotNetHelper.invokeMethodAsync('OnChartPoint', point.category, point.series ? point.series.name : '');
             }
-        });
-    }
-
-    function CommonCharts(jsonData, chartType) {
-        var hiddenField = (byId('hospitalNameHiddenField') || {}).value || '';
-        Highcharts.chart('container', {
-            chart: { type: chartType.toLowerCase() },
-            title: { text: 'Organ Transplant by  ' + hiddenField + ' ' + $("#ddlYear").val() },
-            yAxis: { title: { text: 'Number of Organs' } },
-            legend: { layout: 'vertical', align: 'right', verticalAlign: 'middle' },
-            plotOptions: {
-                series: {
-                    label: { connectorAllowed: true },
-                    cursor: 'pointer',
-                    point: {
-                        events: {
-                            click: function () { ShowPatientDetails(this.category, this.y); }
-                        }
-                    }
-                }
-            },
-            xAxis: { categories: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] },
-            series: jsonData,
-            responsive: { rules: [{ condition: { maxWidth: 500 }, chartOptions: { legend: { layout: 'horizontal', align: 'center', verticalAlign: 'bottom' } } }] },
-            credits: { enabled: false }
-        }, function (chart) {
-            if (!chart.series || chart.series.length === 0) {
-                chart.renderer.text('No Data Available', Math.max(40, chart.chartWidth / 2.6), 200)
-                    .css({ color: '#dddddd', fontSize: '30px' }).add();
-            }
-        });
-    }
-
-    function showModal() {
-        var el = document.getElementById('modelPatientDetails');
-        if (!el) return;
-        if (window.bootstrap && bootstrap.Modal) {
-            bootstrap.Modal.getOrCreateInstance(el).show();
-        } else if (window.jQuery && $(el).modal) {
-            $(el).modal('show');
-        } else {
-            el.style.display = 'block';
-            el.classList.add('show');
         }
-    }
 
-    function ShowPatientDetails(category, value) {
-        $("#modalHeader").html('');
-        $("#tblBody").html('');
-        var month = (category || '').toString().substring(0, 3);
-        var parametersOjb = {
-            year: $("#ddlYear").val(),
-            month: month,
-            bodyPart: $("#ddlBodyPart").val() || 'All'
-        };
-        var promise = httpGet(getUrl() + "summary", parametersOjb);
-        promise.done(function (jsonString) {
-            var data = typeof jsonString === 'string' ? JSON.parse(jsonString) : jsonString;
-            $.each(data, function (index, value) {
-                index++;
-                $("#tblBody").append("<tr><td>" + index + "</td><td>" + (value.CaseId || '') + "</td><td>" + (value.Uhid || '') + "</td><td>" + (value.Name || '') + "</td><td>" + (value.Gender || '') + "</td><td>" + (value.DateOfBirth || '') + "</td><td>" + (value.BodyPart || '') + "</td><td>" + (value.RegistrationDate || '') + "</td><td>" + (value.TransplantDate || '') + "</td><td>" + (value.ConsultantName || '') + "</td><td>" + (value.PhysicianName || '') + "</td></tr>");
+        if (chartType === 'Pie') {
+            var pieData = data.map(function (s, i) {
+                var total = (s.data || []).reduce(function (a, b) { return a + (parseInt(b) || 0); }, 0);
+                return { name: s.name, y: total, color: COLORS[i % COLORS.length] };
+            }).filter(function (p) { return p.y > 0; });
+            Highcharts.chart('container', {
+                chart: { type: 'pie', backgroundColor: null, height: 420 },
+                title: { text: title },
+                tooltip: { pointFormat: '<b>{point.y}</b>' },
+                plotOptions: { pie: { allowPointSelect: true, cursor: 'pointer', dataLabels: { enabled: true, format: '<b>{point.name}</b>: {point.y}' }, showInLegend: true } },
+                series: [{ name: 'Organ Transplant', data: pieData }],
+                credits: { enabled: false }
             });
-        }).fail(function (xhr) {
-            console.error(xhr.statusText);
+            return;
+        }
+
+        var series = data.map(function (s, i) {
+            return {
+                name: s.name,
+                data: s.data,
+                color: COLORS[i % COLORS.length],
+                point: { events: { click: function () { onClick(this); } } }
+            };
         });
-        $("#modalHeader").html('' + parametersOjb.month + '- ' + parametersOjb.year);
-        showModal();
+
+        Highcharts.chart('container', {
+            chart: { type: chartType.toLowerCase(), backgroundColor: null, height: 420, zoomType: 'xy' },
+            title: { text: title },
+            xAxis: {
+                categories: monthsVisible && monthsVisible.length === 12
+                    ? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+                    : monthsVisible,
+                crosshair: true
+            },
+            yAxis: { title: { text: 'Number of Organs' }, allowDecimals: false },
+            legend: { layout: 'vertical', align: 'right', verticalAlign: 'middle' },
+            tooltip: { shared: true },
+            plotOptions: { series: { label: { connectorAllowed: true } } },
+            series: series,
+            credits: { enabled: false }
+        });
     }
 
-    window.ShowPatientDetails = ShowPatientDetails;
+    window.renderOtmsChart = function (chartType, year, hospital, monthsVisible, dataJson) {
+        try { window.__otmsDashData = typeof dataJson === 'string' ? JSON.parse(dataJson) : dataJson; } catch (e) { }
+        if (!window.__otmsDashData) window.__otmsDashData = [];
+        render(chartType, year, hospital, monthsVisible);
+    };
 
     window.initOtmsDashboard = function () {
-        ensureYears();
-
-        $("i[id^='chart']").off('click.otms').on('click.otms', function () {
-            closeMsgBox();
-            $("#container").html("");
-            var chartType = $(this).attr('id').replace('chart', '');
-            var params = { type: chartType, year: $("#ddlYear").val(), month: $("#ddlMonth").val() };
-            var promise = httpGet(getUrl() + "chart", params);
-            promise.done(function (data) {
-                var payload = typeof data === 'string' ? JSON.parse(data) : data;
-                var drawChart = window[chartType] || (chartType === 'Area' ? Area : chartType === 'Line' ? Line : chartType === 'Pie' ? Pie : Column);
-                if (typeof drawChart === 'function') { drawChart(payload, chartType); }
-            }).fail(function (xhr) { console.error(xhr.statusText); });
-        });
-
-        $("#ddlYear,#ddlMonth").off('change.otms').on('change.otms', function () {
-            var active = $("i[id^='chart']").first();
-            $("#chartColumn").trigger("click");
-        });
-
-        if (!window.__otmsExcelBound) {
-            window.__otmsExcelBound = true;
-            $(document).on('click', '#export-excel', function (e) {
-                window.open('data:application/vnd.ms-excel,' + encodeURIComponent($('#divTableData').html()));
-                e.preventDefault();
-            });
-        }
-
-        $("#chartColumn").trigger("click");
+        var state = window.__otmsDashState || { type: 'Column', year: String(new Date().getFullYear()) };
+        render(state.type, state.year, state.hospital, state.months);
     };
 })();
