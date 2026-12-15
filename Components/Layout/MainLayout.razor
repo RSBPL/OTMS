@@ -1,0 +1,108 @@
+@inherits LayoutComponentBase
+@inject AuthenticationStateProvider AuthProvider
+@implements IDisposable
+
+<div class="app-shell @(_sidebarOpen ? "sidebar-open" : string.Empty)">
+    <aside class="app-sidebar">
+        <div class="brand">
+            <div class="brand-mark">OT</div>
+            <div class="brand-text">
+                <span class="brand-title">OTMS</span>
+                <span class="brand-sub">Organ Transplant Management</span>
+            </div>
+        </div>
+
+        <NavMenu />
+
+        <div class="sidebar-footer">
+            <span>Blazor Server</span>
+            <span>@DateTime.Now.Year</span>
+        </div>
+    </aside>
+
+    <div class="app-main">
+        <header class="app-topbar">
+            <button class="btn sidebar-toggle" type="button" @onclick="ToggleSidebar" title="Toggle navigation">
+                <span>&#9776;</span>
+            </button>
+            <div class="topbar-brandline">
+                <div class="topbar-title">@_roleDisplay</div>
+                <div class="topbar-sub">Organ Transplant Management System</div>
+            </div>
+
+            <div class="topbar-user">
+                <div class="user-avatar">@Initials</div>
+                <div class="user-meta">
+                    <span class="user-name">@_userName</span>
+                    <span class="user-role">@_unitName</span>
+                </div>
+                <a class="btn btn-sm btn-outline-secondary" href="/auth/logout">Sign out</a>
+            </div>
+        </header>
+
+        <main class="app-content">
+            <ToastHost @rendermode="InteractiveServer" />
+            @Body
+        </main>
+    </div>
+</div>
+
+<div id="blazor-error-ui">
+    An unhandled error has occurred.
+    <a href="" class="reload">Reload</a>
+    <a class="dismiss">&#128473;</a>
+</div>
+
+@code {
+    private bool _sidebarOpen;
+    private string _userName = "User";
+    private string _roleDisplay = "OTMS";
+    private string _unitName = string.Empty;
+
+    private string Initials
+    {
+        get
+        {
+            var parts = _userName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) return "U";
+            if (parts.Length == 1) return parts[0][..Math.Min(2, parts[0].Length)].ToUpperInvariant();
+            return (parts[0][0].ToString() + parts[^1][0]).ToUpperInvariant();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        AuthProvider.AuthenticationStateChanged += OnAuthenticationStateChanged;
+        await LoadUserAsync();
+    }
+
+    private async void OnAuthenticationStateChanged(Task<AuthenticationState> task)
+    {
+        try
+        {
+            await LoadUserAsync();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch
+        {
+            // ignored - the navigation guard will handle a lost session
+        }
+    }
+
+    private async Task LoadUserAsync()
+    {
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        var user = state.User;
+        _userName = user.Identity?.Name ?? "User";
+        _roleDisplay = user.FindFirst("RoleDisplay")?.Value
+                       ?? user.FindFirst("Role")?.Value
+                       ?? "OTMS";
+        _unitName = user.FindFirst("UnitName")?.Value
+                    ?? user.FindFirst("Unit")?.Value
+                    ?? string.Empty;
+    }
+
+    private void ToggleSidebar() => _sidebarOpen = !_sidebarOpen;
+
+    public void Dispose() => AuthProvider.AuthenticationStateChanged -= OnAuthenticationStateChanged;
+}

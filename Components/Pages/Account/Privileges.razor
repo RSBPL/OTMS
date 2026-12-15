@@ -1,0 +1,126 @@
+@page "/account/privileges"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+@inject ToastService Toasts
+
+<PageTitle>Privilege Master - OTMS</PageTitle>
+
+<PageHeader Title="Privilege Master" Subtitle="Grant menus to a role. Changes take effect the next time the user signs in." />
+
+<div class="card">
+    <div class="table-toolbar">
+        <label class="form-label mb-0 me-2">Role</label>
+        <select class="form-select" style="max-width:260px" value="@_selectedRole" @onchange="OnRoleChanged">
+            @foreach (var r in _roles)
+            {
+                <option value="@r.RoleDescription">@r.RoleDescription</option>
+            }
+        </select>
+        <input class="form-control" placeholder="Search menu..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
+        <TablePager Total="FilteredMenus.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
+        <div class="ms-auto d-flex gap-2">
+            <button class="btn btn-sm btn-outline-primary" @onclick="() => SetAllAsync(true)">Grant all</button>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="() => SetAllAsync(false)">Clear all</button>
+        </div>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr><th style="width:90px">Allowed</th><th>Code</th><th>Menu</th><th>Legacy URL</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var m in PagedMenus)
+                {
+                    <tr>
+                        <td>
+                            <input class="form-check-input" type="checkbox"
+                                   checked="@IsAllowed(m.MenuCode)"
+                                   @onchange="e => ToggleAsync(m.MenuCode, (bool?)e.Value == true)" />
+                        </td>
+                        <td><span class="chip">@m.MenuCode</span></td>
+                        <td style="padding-left:@(Depth(m.MenuCode) * 18)px" class="fw-semibold">@m.MenuDescription</td>
+                        <td class="text-muted small">@m.URL</td>
+                    </tr>
+                }
+                @if (FilteredMenus.Count == 0)
+                {
+                    <tr><td colspan="4" class="text-center text-muted py-4">No menus found.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private List<RoleRecord> _roles = new();
+    private List<MenuRecord> _menus = new();
+    private List<PrivilegeRecord> _privileges = new();
+    private string _search = "";
+    private int _page = 1;
+    private const int PageSize = 7;
+    private List<MenuRecord> FilteredMenus => _menus.Where(m =>
+        string.IsNullOrWhiteSpace(_search)
+        || (m.MenuCode ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || (m.MenuDescription ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || (m.URL ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+    private List<MenuRecord> PagedMenus => FilteredMenus.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+    private void ResetPage() => _page = 1;
+    private string _selectedRole = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _roles = await Repo.ListRolesAsync();
+        _menus = await Repo.ListMenusAsync();
+        _selectedRole = _roles.FirstOrDefault()?.RoleDescription ?? "ADMIN";
+        await LoadPrivilegesAsync();
+    }
+
+    private async Task LoadPrivilegesAsync()
+        => _privileges = await Repo.ListPrivilegesAsync();
+
+    private static int Depth(string code) => code.Count(c => c == '.');
+
+    private bool IsAllowed(string menuCode)
+        => _privileges.Any(p =>
+            string.Equals(p.Role, _selectedRole, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(p.MenuCode, menuCode, StringComparison.OrdinalIgnoreCase) &&
+            p.Status == "1");
+
+    private async Task OnRoleChanged(ChangeEventArgs e)
+    {
+        _selectedRole = e.Value?.ToString() ?? "";
+        await LoadPrivilegesAsync();
+    }
+
+    private async Task ToggleAsync(string menuCode, bool allowed)
+    {
+        try
+        {
+            await Repo.SetPrivilegeAsync(_selectedRole, menuCode, allowed);
+            Toasts.ShowSuccess($"{_selectedRole}: menu {menuCode} {(allowed ? "granted" : "revoked")}.");
+            await LoadPrivilegesAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not update privilege: " + ex.Message);
+        }
+    }
+
+    private async Task SetAllAsync(bool allowed)
+    {
+        try
+        {
+            foreach (var m in _menus)
+                await Repo.SetPrivilegeAsync(_selectedRole, m.MenuCode, allowed);
+            Toasts.ShowSuccess(allowed ? "All menus granted." : "All menus cleared.");
+            await LoadPrivilegesAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not update privileges: " + ex.Message);
+        }
+    }
+}
+

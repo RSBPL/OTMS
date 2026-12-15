@@ -1,0 +1,250 @@
+@page "/masters/other"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+@inject ToastService Toasts
+
+<PageTitle>Other Master - OTMS</PageTitle>
+
+<PageHeader Title="Other Master" Subtitle="Body parts, designations and qualifications used across OTMS.">
+    <Actions>
+        <button class="btn btn-accent" @onclick="StartAdd">+ Add @TabLabel.ToLower()</button>
+    </Actions>
+</PageHeader>
+
+<ul class="nav nav-pills mb-3">
+    <li class="nav-item">
+        <button class="nav-link @(_tab == "body" ? "active" : "")" @onclick='() => SwitchTab("body")'>Body Parts</button>
+    </li>
+    <li class="nav-item">
+        <button class="nav-link @(_tab == "designation" ? "active" : "")" @onclick='() => SwitchTab("designation")'>Designations</button>
+    </li>
+    <li class="nav-item">
+        <button class="nav-link @(_tab == "qualification" ? "active" : "")" @onclick='() => SwitchTab("qualification")'>Qualifications</button>
+    </li>
+</ul>
+
+@if (_showForm)
+{
+    <div class="card mb-3">
+        <div class="card-header">@(_isNew ? $"New {TabLabel.ToLower()}" : $"Edit {TabLabel.ToLower()} - {_name}")</div>
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-5">
+                    <label class="form-label">@TabLabel name <span class="req-star">*</span></label>
+                    <input class="form-control" @bind="_name" />
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label">Description</label>
+                    <input class="form-control" @bind="_description" />
+                </div>
+            </div>
+            <div class="mt-3 d-flex gap-2 justify-content-end">
+                <button class="btn btn-primary" @onclick="SaveAsync" disabled="@_saving">@(_saving ? "Saving..." : "Save")</button>
+                <button class="btn btn-outline-secondary" @onclick="CloseForm">Cancel</button>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="card">
+    <div class="table-toolbar">
+        <input class="form-control" placeholder="Search name or description..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
+        <TablePager Total="FilteredItems.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr><th style="width:80px">ID</th><th>@TabLabel</th><th>Description</th><th class="text-end">Actions</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var item in PagedItems)
+                {
+                    <tr>
+                        <td><span class="chip">@item.Id</span></td>
+                        <td class="fw-semibold">@item.Name</td>
+                        <td class="text-muted">@item.Description</td>
+                        <td class="action-cell text-end">
+                            <button type="button" class="btn btn-icon btn-icon-edit" data-bs-toggle="tooltip" data-bs-title="Edit" title="Edit" aria-label="Edit" @onclick="() => StartEdit(item)"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-icon btn-icon-delete" data-bs-toggle="tooltip" data-bs-title="Delete" title="Delete" aria-label="Delete" @onclick="() => AskDelete(item)"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                        </td>
+                    </tr>
+                }
+                @if (FilteredItems.Count == 0)
+                {
+                    <tr><td colspan="4" class="text-center text-muted py-4">No records found.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<ConfirmDialog Show="_confirmDelete" Title="@($"Delete {TabLabel}")" Message="@($"Are you sure you want to delete '{_deleteName}'?")" OnConfirm="ConfirmDeleteAsync" OnCancel="CancelDelete" />
+
+@code {
+    private sealed record Item(int Id, string Name, string? Description);
+
+    private string _tab = "body";
+    private List<Item> _bodyParts = new();
+    private List<Item> _designations = new();
+    private List<Item> _qualifications = new();
+    private bool _showForm;
+    private bool _isNew = true;
+    private bool _saving;
+    private int _id;
+    private string _name = "";
+    private string _description = "";
+    private string _search = "";
+    private int _page = 1;
+    private const int PageSize = 7;
+    private bool _confirmDelete;
+    private int _deleteId;
+    private string _deleteName = "";
+
+    private string TabLabel => _tab switch
+    {
+        "designation" => "Designation",
+        "qualification" => "Qualification",
+        _ => "Body part"
+    };
+
+    private List<Item> CurrentItems => _tab switch
+    {
+        "designation" => _designations,
+        "qualification" => _qualifications,
+        _ => _bodyParts
+    };
+    private List<Item> FilteredItems => CurrentItems.Where(x =>
+        string.IsNullOrWhiteSpace(_search)
+        || x.Name.Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || (x.Description ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+    private List<Item> PagedItems => FilteredItems.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+    private void ResetPage() => _page = 1;
+
+    protected override async Task OnInitializedAsync() => await LoadAllAsync();
+
+    private async Task LoadAllAsync()
+    {
+        _bodyParts = (await Repo.ListBodyPartsAsync())
+            .Select(x => new Item(x.BodyPartId, x.BodyPart ?? "", x.Description)).ToList();
+        _designations = (await Repo.ListDesignationsAsync())
+            .Select(x => new Item(x.DesignationId, x.Designation, x.Description)).ToList();
+        _qualifications = (await Repo.ListQualificationsAsync())
+            .Select(x => new Item(x.QualificationId, x.Qualification, x.Description)).ToList();
+    }
+
+    private void SwitchTab(string tab)
+    {
+        _tab = tab;
+        ResetForm();
+    }
+
+    private void StartAdd()
+    {
+        _isNew = true;
+        _id = 0;
+        _name = "";
+        _description = "";
+        _showForm = true;
+    }
+
+    private void ResetForm()
+    {
+        _isNew = true;
+        _id = 0;
+        _name = "";
+        _description = "";
+        _showForm = false;
+    }
+
+    private void CloseForm() => _showForm = false;
+
+    private void StartEdit(Item item)
+    {
+        _isNew = false;
+        _id = item.Id;
+        _name = item.Name;
+        _description = item.Description ?? "";
+        _showForm = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_name))
+        {
+            Toasts.ShowError(TabLabel + " name is required.");
+            return;
+        }
+
+        try
+        {
+            _saving = true;
+            switch (_tab)
+            {
+                case "designation":
+                    await Repo.SaveDesignationAsync(_id, _name.Trim(), _description, _isNew);
+                    break;
+                case "qualification":
+                    await Repo.SaveQualificationAsync(_id, _name.Trim(), _description, _isNew);
+                    break;
+                default:
+                    await Repo.SaveBodyPartAsync(_id, _name.Trim(), _description, _isNew);
+                    break;
+            }
+
+            Toasts.ShowSuccess(TabLabel + (_isNew ? " created." : " updated."));
+            ResetForm();
+            await LoadAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not save: " + ex.Message);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void AskDelete(Item item)
+    {
+        _deleteId = item.Id;
+        _deleteName = item.Name;
+        _confirmDelete = true;
+    }
+
+    private void CancelDelete()
+    {
+        _confirmDelete = false;
+        _deleteId = 0;
+        _deleteName = "";
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        try
+        {
+            switch (_tab)
+            {
+                case "designation":
+                    await Repo.DeleteDesignationAsync(_deleteId);
+                    break;
+                case "qualification":
+                    await Repo.DeleteQualificationAsync(_deleteId);
+                    break;
+                default:
+                    await Repo.DeleteBodyPartAsync(_deleteId);
+                    break;
+            }
+
+            _confirmDelete = false;
+            Toasts.ShowSuccess(TabLabel + " deleted.");
+            await LoadAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not delete: " + ex.Message);
+        }
+    }
+}
+

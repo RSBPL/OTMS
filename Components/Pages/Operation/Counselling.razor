@@ -1,0 +1,997 @@
+@page "/operation/counselling"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using System.Globalization
+@using System.Text.RegularExpressions
+@inject OtmsRepository Repo
+@inject AuthenticationStateProvider AuthProvider
+@inject IHttpContextAccessor HttpContextAccessor
+@inject ToastService Toasts
+
+<PageTitle>Counselling - OTMS</PageTitle>
+
+<PageHeader Title="Counselling" Subtitle="Select a UHID and transplant, verify the recipient and donor, then record the counselling session and witnesses." />
+
+<div class="cns-page">
+    <div class="cns-toolbar">
+        <div class="row g-3 align-items-end">
+            <div class="col-lg-4">
+                <label class="form-label" for="cnsCase">UHID</label>
+                <select id="cnsCase" class="form-select" @bind="_caseId" @bind:after="OnCaseSelectedAsync"
+                        disabled="@(_loadingOptions || _loading)">
+                    <option value="">Select Case ID---</option>
+                    @foreach (var option in _caseOptions)
+                    {
+                        <option value="@option.S("CaseId")">@CaseOptionText(option)</option>
+                    }
+                </select>
+                @if (_loadingOptions)
+                {
+                    <div class="form-text"><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Loading cases...</div>
+                }
+            </div>
+
+            <div class="col-lg-3">
+                <label class="form-label" for="cnsTransplant">Transplant</label>
+                <select id="cnsTransplant" class="form-select" @bind="_donorId" @bind:after="OnTransplantChanged"
+                        disabled="@(_transplants.Count == 0 || _loading)">
+                    @if (_transplants.Count == 0)
+                    {
+                        <option value="0">Select Transplant---</option>
+                    }
+                    @foreach (var transplant in _transplants)
+                    {
+                        <option value="@transplant.I("DonorId")">@transplant.S("BodyPart")</option>
+                    }
+                </select>
+            </div>
+
+            <div class="col-lg-5 d-flex flex-wrap align-items-center gap-2">
+                <button type="button" class="btn btn-primary cns-action-btn" @onclick="LoadCaseAsync" disabled="@_loading">
+                    <i class="fa fa-search" aria-hidden="true"></i> Search
+                </button>
+                <button type="button" class="btn btn-outline-secondary cns-action-btn" @onclick="ClearAsync" disabled="@_loading">
+                    <i class="fa fa-eraser" aria-hidden="true"></i> Clear
+                </button>
+                @if (_caseId.Length > 0)
+                {
+                    <span class="cns-case-chip"><i class="fa fa-folder-open-o" aria-hidden="true"></i> Case @_caseId</span>
+                }
+            </div>
+        </div>
+
+        @if (_loading)
+        {
+            <div class="d-flex align-items-center gap-2 mt-3 text-muted small">
+                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Loading case details...
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_pageMessage))
+        {
+            <div class="alert alert-@_pageMessageTone cns-alert mt-3 mb-0 d-flex align-items-center gap-2" role="alert">
+                <i class="fa @MessageIcon" aria-hidden="true"></i>
+                <span class="flex-grow-1">@_pageMessage</span>
+                <button type="button" class="btn-close" aria-label="Close" @onclick="DismissMessage"></button>
+            </div>
+        }
+    </div>
+
+    @if (HasCase)
+    {
+        <div class="row g-3 mt-0">
+            @foreach (var person in People)
+            {
+                <div class="col-lg-6">
+                    <div class="card h-100 border-0 shadow-sm" style="border-radius:16px;">
+                        <div class="card-header bg-white border-0 d-flex align-items-center gap-2 py-3 px-3">
+                            <span class="d-inline-flex align-items-center justify-content-center rounded-circle flex-shrink-0 bg-@person.Accent"
+                                  style="width:42px;height:42px;">
+                                <i class="fa @person.Icon text-white" aria-hidden="true"></i>
+                            </span>
+                            <div class="me-auto lh-sm">
+                                <div class="fw-bold">@person.Title</div>
+                                <div class="text-muted small">@person.Subtitle</div>
+                            </div>
+                            @if (person.Row is not null)
+                            {
+                                <span class="badge rounded-pill bg-light text-@person.Accent border">@person.Role</span>
+                            }
+                        </div>
+                        <div class="card-body pt-0 px-3 pb-3">
+                            @if (person.Row is null)
+                            {
+                                <div class="text-muted text-center py-4">@person.Title not found for this case.</div>
+                            }
+                            else
+                            {
+                                <div class="row g-3">
+                                    <div class="col-12 col-sm-5">
+                                        <div class="rounded-3 overflow-hidden bg-light d-flex align-items-center justify-content-center mx-auto"
+                                             style="height:170px;max-width:170px;">
+                                            @if (PhotoMissing(person))
+                                            {
+                                                <div class="text-center text-secondary">
+                                                    <i class="fa fa-user fa-3x opacity-50" aria-hidden="true"></i>
+                                                    <div class="small mt-2">Photo not available</div>
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <img src="@PhotoUrl(person.Row)" alt="@person.Title photo"
+                                                     class="w-100 h-100" style="object-fit:cover;"
+                                                     @onerror="() => MarkPhotoMissing(person)" />
+                                            }
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-sm-7">
+                                        <div class="text-uppercase text-muted" style="font-size:.7rem;letter-spacing:.06em;">Name</div>
+                                        <div class="fw-bold fs-5 lh-sm mb-2">@Plain(person.Row.S("Name"))</div>
+
+                                        <div class="d-flex flex-wrap gap-1">
+                                            <span class="badge rounded-pill bg-light text-dark border fw-normal">UHID @Plain(person.Row.S("UHID"))</span>
+                                            <span class="badge rounded-pill bg-light text-dark border fw-normal">@Plain(person.Row.S("Gender"))</span>
+                                            <span class="badge rounded-pill bg-light text-dark border fw-normal">Age @Plain(person.Row.S("Age"))</span>
+                                        </div>
+
+                                        <div class="mt-3 small">
+                                            <div class="d-flex justify-content-between align-items-center gap-2 py-1 border-top">
+                                                <span class="text-muted">Transferred in Auth Device</span>
+                                                @if (person.Verified)
+                                                {
+                                                    <span class="fw-semibold text-success">
+                                                        <i class="fa fa-check-circle me-1" aria-hidden="true"></i>Verification Successful !!
+                                                    </span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="fw-semibold text-danger">
+                                                        <i class="fa fa-circle me-1" style="font-size:.5rem;vertical-align:middle;" aria-hidden="true"></i>Not Verified
+                                                    </span>
+                                                }
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                @if (!string.IsNullOrWhiteSpace(person.Result))
+                                {
+                                    <div class="alert alert-@(person.Ok ? "success" : "danger") d-flex align-items-center gap-2 py-2 px-3 small mt-3 mb-0">
+                                        <i class="fa @(person.Ok ? "fa-check-circle" : "fa-exclamation-circle")" aria-hidden="true"></i>
+                                        <span>@person.Result</span>
+                                    </div>
+                                }
+
+                                @if (!person.Verified)
+                                {
+                                    <button type="button" class="btn btn-@person.Accent w-100 mt-3 d-flex align-items-center justify-content-center gap-2"
+                                            @onclick="() => VerifyPersonAsync(person)"
+                                            disabled="@person.Busy"
+                                            title="Wait for this person's fingerprint on the counselling device.">
+                                        @if (person.Busy)
+                                        {
+                                            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                                        }
+                                        else
+                                        {
+                                            <i class="fa fa-hand-o-up" aria-hidden="true"></i>
+                                        }
+                                        Device Verification
+                                    </button>
+                                }
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="cns-section mt-3">
+            <div class="cns-section-head">
+                <span class="cns-section-icon cns-icon-teal"><i class="fa fa-comments-o" aria-hidden="true"></i></span>
+                <div class="me-auto lh-sm">
+                    <div class="cns-section-title">Counselling Details</div>
+                    <div class="text-muted small">Record the counsellor, the session date and each witness.</div>
+                </div>
+                @if (_existingCounselling)
+                {
+                    <span class="badge rounded-pill bg-warning text-dark"><i class="fa fa-history me-1" aria-hidden="true"></i>Already recorded</span>
+                }
+            </div>
+            <div class="cns-section-body">
+                <div class="row g-3">
+                    <div class="col-lg-5">
+                        <label class="form-label cns-label" for="cnsCounsellor">Counsellor Name <span class="text-danger">*</span></label>
+                        <input id="cnsCounsellor" class="form-control" maxlength="50" @bind="_counsellorName" placeholder="Enter counsellor name" />
+                    </div>
+                    <div class="col-lg-4">
+                        <label class="form-label cns-label" for="cnsDate">Counselling Date <span class="text-danger">*</span></label>
+                        <DatePicker InputId="cnsDate" @bind-Value="_counsellingDate" />
+                    </div>
+                    <div class="col-lg-3 d-flex align-items-end">
+                        <div class="cns-summary-chip w-100">
+                            <i class="fa fa-users" aria-hidden="true"></i>
+                            <span><strong>@_witnesses.Count</strong> witness@(_witnesses.Count == 1 ? "" : "es") added</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="cns-witness-head mt-4">
+                    <div>
+                        <i class="fa fa-user-plus" aria-hidden="true"></i>
+                        <span class="cns-witness-title">Witnesses</span>
+                        <span class="badge rounded-pill bg-light text-dark border">@_witnesses.Count</span>
+                    </div>
+                    @if (_editingWitnessIndex >= 0)
+                    {
+                        <span class="cns-edit-note"><i class="fa fa-pencil" aria-hidden="true"></i> Editing witness #@(_editingWitnessIndex + 1)</span>
+                    }
+                </div>
+
+                <div class="table-responsive cns-witness-table-wrap">
+                    <table class="table table-sm align-middle cns-witness-table mb-0">
+                        <thead>
+                            <tr>
+                                <th style="width:3rem;">#</th>
+                                <th>Name</th>
+                                <th>Relationship</th>
+                                <th>Mobile No</th>
+                                <th>ID No</th>
+                                <th style="width:6.5rem;" class="text-end">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (var i = 0; i < _witnesses.Count; i++)
+                            {
+                                var index = i;
+                                var witness = _witnesses[i];
+                                <tr class="@(index == _editingWitnessIndex ? "cns-row-editing" : "")">
+                                    <td><span class="cns-row-num">@(index + 1)</span></td>
+                                    <td class="fw-semibold">@witness.Name</td>
+                                    <td>@witness.Relationship</td>
+                                    <td>@witness.MobileNo</td>
+                                    <td>@witness.IdNo</td>
+                                    <td class="text-end text-nowrap">
+                                        <button type="button" class="btn btn-sm btn-outline-primary cns-icon-btn" title="Edit witness" aria-label="Edit witness"
+                                                @onclick="() => EditWitness(index)">
+                                            <i class="fa fa-pencil" aria-hidden="true"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger cns-icon-btn" title="Delete witness" aria-label="Delete witness"
+                                                @onclick="() => DeleteWitness(index)">
+                                            <i class="fa fa-trash-o" aria-hidden="true"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                            @if (_witnesses.Count == 0)
+                            {
+                                <tr>
+                                    <td colspan="6" class="text-center text-muted py-3 cns-empty">No witnesses added yet. Add a witness with the form below.</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="cns-witness-form mt-3">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-3">
+                            <label class="form-label cns-label" for="cnsWName">Name</label>
+                            <input id="cnsWName" class="form-control" maxlength="50" @bind="_wName" placeholder="Witness name" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label cns-label" for="cnsWRel">Relationship</label>
+                            <input id="cnsWRel" class="form-control" maxlength="50" @bind="_wRelationship" placeholder="e.g. Donor's wife" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label cns-label" for="cnsWMobile">Mobile No</label>
+                            <input id="cnsWMobile" class="form-control" maxlength="10" inputmode="numeric" @bind="_wMobileNo" placeholder="10 digits" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label cns-label" for="cnsWId">ID No</label>
+                            <input id="cnsWId" class="form-control" maxlength="10" @bind="_wIdNo" placeholder="ID number" />
+                        </div>
+                        <div class="col-md-2 d-flex gap-2">
+                            <button type="button" class="btn btn-success flex-grow-1" @onclick="SaveWitness">
+                                <i class="fa @(_editingWitnessIndex >= 0 ? "fa-check" : "fa-plus")" aria-hidden="true"></i>
+                                @(_editingWitnessIndex >= 0 ? "Update" : "Add")
+                            </button>
+                            @if (_editingWitnessIndex >= 0)
+                            {
+                                <button type="button" class="btn btn-outline-secondary" title="Cancel edit" aria-label="Cancel edit" @onclick="CancelWitnessEdit">
+                                    <i class="fa fa-times" aria-hidden="true"></i>
+                                </button>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                <div class="cns-footer mt-4">
+                    <div class="text-muted small">
+                        <i class="fa fa-info-circle me-1" aria-hidden="true"></i>Saving replaces the existing counselling record and witnesses for this case and transplant.
+                    </div>
+                    <button type="button" class="btn btn-primary cns-save-btn" @onclick="SaveAsync" disabled="@_saving">
+                        @if (_saving)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+                        }
+                        else
+                        {
+                            <i class="fa fa-save me-1" aria-hidden="true"></i>
+                        }
+                        @(_saving ? "Saving..." : "Save")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+    else if (!_loading)
+    {
+        <div class="cns-section mt-3">
+            <div class="cns-section-body text-center text-muted py-4">
+                <i class="fa fa-comments-o fa-2x d-block mb-2 opacity-50" aria-hidden="true"></i>
+                Select a UHID and transplant, then press Search to load the counselling details.
+            </div>
+        </div>
+    }
+
+    <div class="cns-section mt-3">
+        <div class="cns-section-head">
+            <span class="cns-section-icon cns-icon-blue"><i class="fa fa-list-ul" aria-hidden="true"></i></span>
+            <div class="me-auto lh-sm">
+                <div class="cns-section-title">Recent Counselling Sessions</div>
+                <div class="text-muted small">Saved counselling sessions across all cases.</div>
+            </div>
+            <span class="badge rounded-pill bg-light text-dark border">@Filtered.Count</span>
+        </div>
+        <div class="cns-section-body">
+            <div class="table-toolbar mb-2">
+                <input class="form-control" placeholder="Search UHID, recipient or counsellor..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
+                <button type="button" class="btn btn-outline-primary" @onclick="LoadRecentAsync"><i class="fa fa-refresh" aria-hidden="true"></i> Refresh</button>
+                <TablePager Page="_page" Total="Filtered.Count" PageChanged="OnPageChanged" />
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr><th>#</th><th>Recipient</th><th>UHID</th><th>Donor</th><th>Body part</th><th>Counsellor</th><th>Date</th><th>Witnesses</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in Paged)
+                        {
+                            <tr>
+                                <td><span class="chip">@r.S("CounsellingId")</span></td>
+                                <td class="fw-semibold">@r.S("RecipientName")</td>
+                                <td>@r.S("UhidNo")</td>
+                                <td>@r.S("DonorName")</td>
+                                <td>@r.S("BodyPart")</td>
+                                <td>@r.S("CounsellorName")</td>
+                                <td class="text-muted">@r.DateStr("CounsellingDate")</td>
+                                <td><span class="chip">@r.I("Witnesses")</span></td>
+                            </tr>
+                        }
+                        @if (Filtered.Count == 0)
+                        {
+                            <tr><td colspan="8" class="text-center text-muted py-4">No counselling sessions found.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .cns-page { width: 100%; max-width: 1440px; margin: 0 auto; padding-bottom: 24px; }
+
+    .cns-toolbar {
+        padding: 16px 18px;
+        border: 1px solid #dce4ec;
+        border-radius: 12px;
+        background: linear-gradient(115deg, #ffffff 0%, #f7fbff 100%);
+        box-shadow: 0 3px 12px #193c5a0c;
+    }
+
+    .cns-toolbar .form-label { margin-bottom: 5px; color: #344f68; font-size: 12px; font-weight: 700; }
+
+    .cns-page .form-control, .cns-page .form-select {
+        min-height: 38px;
+        border-color: #d3dde8;
+        border-radius: 8px;
+        font-size: 13px;
+    }
+
+    .cns-page .form-control:focus, .cns-page .form-select:focus {
+        border-color: #4a93c7;
+        box-shadow: 0 0 0 3px #2e78ad1c;
+    }
+
+    .cns-page .otms-date-picker { width: 100%; min-width: 0; }
+    .cns-page .otms-date-picker .form-control { min-height: 38px; }
+
+    .cns-action-btn { min-height: 38px; padding: 6px 16px; border-radius: 8px; font-weight: 650; white-space: nowrap; }
+
+    .cns-case-chip {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 6px 12px; border: 1px solid #d7e5f1; border-radius: 20px;
+        background: #f1f8fd; color: #2b638c; font-size: 12px; font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .cns-alert { border-radius: 9px; font-size: 13px; }
+    .cns-alert .btn-close { font-size: 10px; }
+
+    .cns-section {
+        overflow: hidden;
+        border: 1px solid #dce4ec;
+        border-radius: 12px;
+        background: #fff;
+        box-shadow: 0 3px 12px #193c5a0a;
+    }
+
+    .cns-section-head {
+        display: flex; align-items: center; gap: 12px;
+        padding: 14px 18px; border-bottom: 1px solid #e7edf3;
+        background: #fbfcfe;
+    }
+
+    .cns-section-icon {
+        display: grid; place-items: center; flex: 0 0 auto;
+        width: 40px; height: 40px; border-radius: 11px; font-size: 17px;
+    }
+    .cns-icon-teal { background: #e6f5f3; color: #1c8a7d; }
+    .cns-icon-blue { background: #e9f2fa; color: #2875aa; }
+
+    .cns-section-title { color: #173c5c; font-size: 14px; font-weight: 800; }
+    .cns-section-body { padding: 18px; }
+
+    .cns-label { margin-bottom: 5px; color: #344f68; font-size: 12px; font-weight: 700; }
+
+    .cns-summary-chip {
+        display: flex; align-items: center; gap: 9px;
+        min-height: 38px; padding: 8px 12px;
+        border: 1px solid #d9e8f2; border-radius: 8px;
+        background: #f4fafd; color: #41647f; font-size: 12px;
+    }
+    .cns-summary-chip i { color: #2b7fae; font-size: 14px; }
+    .cns-summary-chip strong { color: #1c5c85; }
+
+    .cns-witness-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+        margin-bottom: 10px; color: #2b5878;
+    }
+    .cns-witness-head > div { display: flex; align-items: center; gap: 8px; }
+    .cns-witness-title { font-size: 13px; font-weight: 800; }
+    .cns-edit-note { color: #9a6700; font-size: 12px; font-weight: 700; }
+
+    .cns-witness-table-wrap { border: 1px solid #e1e9f1; border-radius: 9px; }
+    .cns-witness-table thead th {
+        padding: 9px 12px; border-bottom: 1px solid #dde6ef; background: #f1f5f9;
+        color: #53677c; font-size: 11.5px; font-weight: 700;
+        letter-spacing: .03em; text-transform: uppercase; white-space: nowrap;
+    }
+    .cns-witness-table tbody td { padding: 8px 12px; border-color: #edf2f6; color: #2c4358; font-size: 13px; }
+    .cns-witness-table tbody tr.cns-row-editing { background: #fff9e8; }
+    .cns-row-num {
+        display: inline-grid; place-items: center;
+        width: 24px; height: 24px; border-radius: 7px;
+        background: #eef4f9; color: #43627d; font-size: 11px; font-weight: 800;
+    }
+    .cns-icon-btn {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 32px; height: 32px; padding: 0; border-radius: 7px;
+    }
+    .cns-empty { font-size: 12.5px; }
+
+    .cns-witness-form {
+        padding: 12px 14px;
+        border: 1px dashed #c7d9e8; border-radius: 10px;
+        background: #f7fbfe;
+    }
+
+    .cns-footer {
+        display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+        padding-top: 14px; border-top: 1px solid #e9eff5;
+    }
+    .cns-save-btn { min-width: 140px; padding: 8px 20px; border-radius: 8px; font-weight: 700; }
+
+    .cns-page .table-toolbar { margin-top: 0; }
+
+    @@media (max-width: 800px) {
+        .cns-toolbar, .cns-section-body { padding: 13px; }
+        .cns-section-head { flex-wrap: wrap; padding: 12px 13px; }
+        .cns-save-btn { width: 100%; }
+    }
+</style>
+
+@code {
+    private sealed class PersonState
+    {
+        public bool IsRecipient { get; init; }
+        public string Title { get; init; } = "";
+        public Row? Row { get; set; }
+        public bool Verified { get; set; }
+        public string Result { get; set; } = "";
+        public bool Ok { get; set; }
+        public bool Busy { get; set; }
+        public string PhotoKey => IsRecipient ? "Recipient" : "Donor";
+        public string Role => IsRecipient ? "Recipient" : "Donor";
+        public string Accent => IsRecipient ? "primary" : "success";
+        public string Icon => IsRecipient ? "fa-user" : "fa-heart";
+        public string Subtitle => IsRecipient ? "Receives the organ" : "Donates the organ";
+    }
+
+    private sealed class WitnessEntry
+    {
+        public string Name { get; set; } = "";
+        public string Relationship { get; set; } = "";
+        public string MobileNo { get; set; } = "";
+        public string IdNo { get; set; } = "";
+    }
+
+    private readonly PersonState _recipientPerson = new() { IsRecipient = true, Title = "Recipient Details" };
+    private readonly PersonState _donorPerson = new() { IsRecipient = false, Title = "Donor Details" };
+    private readonly HashSet<string> _missingPhotos = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<WitnessEntry> _witnesses = new();
+    private List<Row> _items = new();
+
+    private List<Row> _caseOptions = new();
+    private bool _loadingOptions;
+    private string _caseId = "";
+    private List<Row> _transplants = new();
+    private int _donorId;
+    private string _user = "system";
+    private string _counsellorName = "";
+    private string _counsellingDate = "";
+    private bool _existingCounselling;
+    private string _wName = "";
+    private string _wRelationship = "";
+    private string _wMobileNo = "";
+    private string _wIdNo = "";
+    private int _editingWitnessIndex = -1;
+    private bool _loading;
+    private bool _saving;
+    private string _pageMessage = "";
+    private string _pageMessageTone = "info";
+
+    private string _search = "";
+    private int _page = 1;
+    private const int PageSize = 7;
+
+    private IEnumerable<PersonState> People => new[] { _recipientPerson, _donorPerson };
+    private bool HasCase => _recipientPerson.Row is not null || _donorPerson.Row is not null;
+
+    private List<Row> Filtered => string.IsNullOrWhiteSpace(_search)
+        ? _items
+        : _items.Where(r =>
+            r.S("UhidNo").Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+            r.S("RecipientName").Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+            r.S("CounsellorName").Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private List<Row> Paged => Filtered.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+
+    private string MessageIcon => _pageMessageTone switch
+    {
+        "success" => "fa-check-circle",
+        "warning" => "fa-exclamation-triangle",
+        "danger" => "fa-exclamation-circle",
+        _ => "fa-info-circle"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        _user = state.User.Identity?.Name ?? "system";
+        SetDefaultCounsellingFields();
+        await LoadCaseOptionsAsync();
+        await LoadRecentAsync();
+    }
+
+    private async Task LoadCaseOptionsAsync()
+    {
+        _loadingOptions = true;
+        try
+        {
+            _caseOptions = await Repo.ListOpenCasesAsync();
+        }
+        catch (Exception ex)
+        {
+            _caseOptions = new List<Row>();
+            Toasts.ShowError("Could not load the case list: " + ex.Message);
+        }
+        finally
+        {
+            _loadingOptions = false;
+        }
+    }
+
+    private async Task LoadRecentAsync()
+    {
+        try
+        {
+            _items = await Repo.ListCounsellingAsync();
+            if (_page > Math.Max(1, (int)Math.Ceiling(Filtered.Count / (double)PageSize)))
+                _page = 1;
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not load counselling sessions: " + ex.Message);
+        }
+    }
+
+    private async Task OnCaseSelectedAsync()
+    {
+        ResetPeople();
+        ResetCounsellingForm();
+        ShowMessage("", "info");
+        _transplants = new List<Row>();
+        _donorId = 0;
+        if (_caseId.Length == 0)
+        {
+            // Legacy cmbCaseId_SelectedIndexChanged message.
+            ShowMessage("Please select Case ID", "danger");
+            return;
+        }
+
+        try
+        {
+            _transplants = await Repo.GetAuthorisationTransplantsAsync(_caseId);
+            if (_transplants.Count > 0)
+                _donorId = _transplants[0].I("DonorId");
+        }
+        catch (Exception ex)
+        {
+            _transplants = new List<Row>();
+            _donorId = 0;
+            Toasts.ShowError("Could not load transplants: " + ex.Message);
+        }
+    }
+
+    private void OnTransplantChanged()
+    {
+        // Legacy ddlTransplant_SelectedIndexChanged clears the details and the witness list.
+        ResetPeople();
+        ResetCounsellingForm();
+        ShowMessage("", "info");
+    }
+
+    private async Task LoadCaseAsync()
+    {
+        if (_caseId.Length == 0)
+        {
+            ShowMessage("Select Case Id...", "danger");
+            return;
+        }
+        if (_donorId == 0)
+        {
+            ShowMessage("Select Transplant...", "danger");
+            return;
+        }
+        if (_loading) return;
+
+        _loading = true;
+        ShowMessage("", "info");
+        ResetPeople();
+        ResetCounsellingForm();
+        try
+        {
+            await LoadPeopleAsync();
+            await LoadCounsellingAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowMessage("Could not load the case details: " + ex.Message, "danger");
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadPeopleAsync()
+    {
+        // Legacy ManageCounselling: details come from sp_GetRecipientDonorDetailsByCaseId.
+        var sets = await Repo.GetCounsellingPeopleAsync(_caseId, _donorId);
+        _recipientPerson.Row = sets.Count > 0 ? sets[0].FirstOrDefault() : null;
+        _donorPerson.Row = sets.Count > 1 ? sets[1].FirstOrDefault() : null;
+
+        if (_recipientPerson.Row is null && _donorPerson.Row is null)
+            ShowMessage("Recipient and donor details were not found for this case and transplant.", "danger");
+
+        foreach (var person in People)
+        {
+            if (person.Row is null) continue;
+            var uhid = Plain(person.Row.S("UHID")).Trim();
+            if (uhid.Length == 0) continue;
+            try
+            {
+                person.Verified = await Repo.IsCounsellingStageVerifiedAsync(_caseId, uhid);
+            }
+            catch
+            {
+                // The verification badge is informative; the session form still loads.
+            }
+        }
+    }
+
+    private async Task LoadCounsellingAsync()
+    {
+        SetDefaultCounsellingFields();
+        var saved = await Repo.GetCounsellingAsync(_caseId, _donorId);
+        if (saved is null) return;
+
+        _existingCounselling = true;
+        if (saved.CounsellorName.Length > 0) _counsellorName = saved.CounsellorName;
+        if (saved.CounsellingDate.HasValue)
+            _counsellingDate = saved.CounsellingDate.Value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+
+        foreach (var w in saved.Witnesses)
+        {
+            _witnesses.Add(new WitnessEntry
+            {
+                Name = w.S("Name"),
+                Relationship = w.S("Relationship"),
+                MobileNo = w.S("MobileNo"),
+                IdNo = w.S("IdNo")
+            });
+        }
+
+        ShowMessage("Counselling has already been done for this Patient", "warning");
+    }
+
+    private async Task VerifyPersonAsync(PersonState person)
+    {
+        if (person.Row is null || person.Busy) return;
+
+        var fingerId = Plain(person.Row.S("FingerId")).Trim();
+        if (fingerId.Length == 0)
+        {
+            Toasts.ShowError("This person has no Face ID.");
+            return;
+        }
+
+        var type = person.Role;
+        person.Busy = true;
+        person.Ok = false;
+        person.Result = $"Waiting for {type.ToLowerInvariant()} fingerprint on the counselling device...";
+        try
+        {
+            var since = (await Repo.GetDatabaseDateTimeAsync() ?? DateTime.Now).ToString("yyyy-MM-dd HH:mm:ss");
+            var deadline = DateTime.UtcNow.AddSeconds(60);
+            var outcome = 2;
+            while (DateTime.UtcNow < deadline)
+            {
+                outcome = await Repo.CheckCounsellingFingerPunchAsync(fingerId, since);
+                if (outcome == 0 || outcome == 1) break;
+                await InvokeAsync(StateHasChanged);
+                await Task.Delay(TimeSpan.FromSeconds(2));
+            }
+
+            if (outcome == 1)
+            {
+                await Repo.InsertCounsellingAuthorisationDetailsAsync(_caseId, type, person.IsRecipient ? 0 : _donorId, _user, ClientIp());
+                SetResult(person, $"{type} Verification Successful", true);
+                Toasts.ShowSuccess($"{type} verification successful.");
+                person.Verified = true;
+            }
+            else if (outcome == 0)
+            {
+                SetResult(person, $"{type} Verification Failed", false);
+                Toasts.ShowError($"{type} verification failed.");
+            }
+            else
+            {
+                SetResult(person, $"{type} Verification Failed", false);
+                ShowMessage("Timeout Expired, please try again", "danger");
+                Toasts.ShowWarning("No fingerprint punch was received from the counselling device.");
+            }
+        }
+        catch (Exception ex)
+        {
+            SetResult(person, "Verification could not be completed. Check the device connection and try again.", false);
+            Toasts.ShowError("Device verification failed: " + ex.Message);
+        }
+        finally
+        {
+            person.Busy = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_caseId.Length == 0)
+        {
+            ShowMessage("Select Case Id...", "danger");
+            return;
+        }
+        if (_donorId == 0)
+        {
+            ShowMessage("Select Transplant...", "danger");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_counsellorName))
+        {
+            ShowMessage("Enter Counsellor Name", "danger");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_counsellingDate) || !TryParseDate(_counsellingDate, out var counsellingDate))
+        {
+            ShowMessage("Enter Counselling Date", "danger");
+            return;
+        }
+        if (_saving) return;
+
+        _saving = true;
+        try
+        {
+            var witnesses = _witnesses
+                .Select(w => new WitnessInput(w.Name, w.Relationship, w.MobileNo, w.IdNo))
+                .ToList();
+            var id = await Repo.SaveCounsellingAsync(_caseId, _donorId, _counsellorName.Trim(),
+                counsellingDate, witnesses, _user);
+            if (id <= 0)
+            {
+                ShowMessage("Some error occured while saving details, please try again", "danger");
+                Toasts.ShowError("Could not save the counselling details.");
+                return;
+            }
+
+            await LoadCounsellingAsync();
+            // Keep the success message visible after the reload.
+            ShowMessage("Counselling Details Saved Successfully", "success");
+            Toasts.ShowSuccess("Counselling details saved.");
+            await LoadRecentAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowMessage("Some error occured while saving details, please try again", "danger");
+            Toasts.ShowError("Could not save the counselling details: " + ex.Message);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void SaveWitness()
+    {
+        var name = _wName.Trim();
+        if (name.Length == 0)
+        {
+            Toasts.ShowError("Enter the witness name.");
+            return;
+        }
+
+        var entry = new WitnessEntry
+        {
+            Name = name,
+            Relationship = _wRelationship.Trim(),
+            MobileNo = _wMobileNo.Trim(),
+            IdNo = _wIdNo.Trim()
+        };
+
+        if (_editingWitnessIndex >= 0 && _editingWitnessIndex < _witnesses.Count)
+            _witnesses[_editingWitnessIndex] = entry;
+        else
+            _witnesses.Add(entry);
+
+        ResetWitnessForm();
+    }
+
+    private void EditWitness(int index)
+    {
+        if (index < 0 || index >= _witnesses.Count) return;
+        var w = _witnesses[index];
+        _wName = w.Name;
+        _wRelationship = w.Relationship;
+        _wMobileNo = w.MobileNo;
+        _wIdNo = w.IdNo;
+        _editingWitnessIndex = index;
+    }
+
+    private void DeleteWitness(int index)
+    {
+        if (index < 0 || index >= _witnesses.Count) return;
+        _witnesses.RemoveAt(index);
+        if (_editingWitnessIndex == index) ResetWitnessForm();
+        else if (_editingWitnessIndex > index) _editingWitnessIndex--;
+    }
+
+    private void CancelWitnessEdit() => ResetWitnessForm();
+
+    private void ResetWitnessForm()
+    {
+        _wName = "";
+        _wRelationship = "";
+        _wMobileNo = "";
+        _wIdNo = "";
+        _editingWitnessIndex = -1;
+    }
+
+    private Task ClearAsync()
+    {
+        _caseId = "";
+        _donorId = 0;
+        _transplants = new List<Row>();
+        ShowMessage("", "info");
+        ResetPeople();
+        ResetCounsellingForm();
+        return Task.CompletedTask;
+    }
+
+    private void ResetPeople()
+    {
+        foreach (var person in People)
+        {
+            person.Row = null;
+            person.Verified = false;
+            person.Result = "";
+            person.Ok = false;
+            person.Busy = false;
+        }
+        _missingPhotos.Clear();
+    }
+
+    private void ResetCounsellingForm()
+    {
+        SetDefaultCounsellingFields();
+        _existingCounselling = false;
+    }
+
+    private void SetDefaultCounsellingFields()
+    {
+        // Legacy FillCounsellorName: default the counsellor to the signed-in user.
+        _counsellorName = _user;
+        _counsellingDate = DateTime.Today.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+        _witnesses.Clear();
+        ResetWitnessForm();
+    }
+
+    private void ResetPage() => _page = 1;
+
+    private void OnPageChanged(int page) => _page = Math.Max(1, page);
+
+    private void DismissMessage() => ShowMessage("", "info");
+
+    private void ShowMessage(string message, string tone)
+    {
+        _pageMessage = message;
+        _pageMessageTone = tone;
+    }
+
+    private static void SetResult(PersonState person, string text, bool ok)
+    {
+        person.Result = text;
+        person.Ok = ok;
+    }
+
+    private static string CaseOptionText(Row row)
+    {
+        var uhid = row.S("UhidNo").Trim();
+        return uhid.Length > 0 ? uhid : "Case " + row.S("CaseId");
+    }
+
+    private bool PhotoMissing(PersonState person)
+        => person.Row is null
+           || Plain(person.Row.S("FingerId")).Trim().Length == 0
+           || _missingPhotos.Contains(person.PhotoKey);
+
+    private void MarkPhotoMissing(PersonState person) => _missingPhotos.Add(person.PhotoKey);
+
+    private static string PhotoUrl(Row row)
+        => "/api/pre-registration/photo/" + Uri.EscapeDataString(Plain(row.S("FingerId")).Trim());
+
+    private string ClientIp()
+        => HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+    private static string Plain(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return "";
+        var text = Regex.Replace(html, "<[^>]+>", " ");
+        return Regex.Replace(text, @"\s+", " ").Trim();
+    }
+
+    private static bool TryParseDate(string? text, out DateTime date)
+        => DateTime.TryParseExact(text?.Trim(), new[] { "dd/MM/yyyy", "d/M/yyyy", "dd-MMM-yyyy" },
+               CultureInfo.InvariantCulture, DateTimeStyles.None, out date)
+           || DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+}

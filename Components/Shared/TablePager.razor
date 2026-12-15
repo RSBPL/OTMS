@@ -1,0 +1,61 @@
+﻿<div class="pager">
+    <span class="text-muted small">
+        Showing @StartItem-@EndItem of @Total.ToString("N0")
+    </span>
+    <nav aria-label="Table pagination">
+        <ul class="pagination pagination-sm mb-0">
+            <li class="page-item @(Page <= 1 ? "disabled" : "")">
+                <button type="button" class="page-link" disabled="@(Page <= 1)" @onclick="() => Go(Page - 1)">Prev</button>
+            </li>
+            @foreach (var p in PageItems())
+            {
+                if (p < 0)
+                {
+                    <li class="page-item disabled"><span class="page-link">...</span></li>
+                }
+                else
+                {
+                    <li class="page-item @(p == Page ? "active" : "")">
+                        <button type="button" class="page-link" @onclick="() => Go(p)">@p</button>
+                    </li>
+                }
+            }
+            <li class="page-item @(Page >= TotalPages ? "disabled" : "")">
+                <button type="button" class="page-link" disabled="@(Page >= TotalPages)" @onclick="() => Go(Page + 1)">Next</button>
+            </li>
+        </ul>
+    </nav>
+</div>
+
+@code {
+    [Parameter] public int Page { get; set; } = 1;
+    [Parameter] public int PageSize { get; set; } = 7;
+    [Parameter] public int Total { get; set; }
+    [Parameter] public EventCallback<int> PageChanged { get; set; }
+
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(Total / (double)Math.Max(1, PageSize)));
+    private int StartItem => Total == 0 ? 0 : ((Math.Clamp(Page, 1, TotalPages) - 1) * Math.Max(1, PageSize)) + 1;
+    private int EndItem => Math.Min(Total, StartItem + Math.Max(1, PageSize) - 1);
+
+    private Task Go(int page) => PageChanged.InvokeAsync(Math.Clamp(page, 1, TotalPages));
+
+    private IEnumerable<int> PageItems()
+    {
+        var total = TotalPages;
+        var current = Math.Clamp(Page, 1, total);
+        var pages = new HashSet<int> { 1, total, current };
+        for (var i = current - 1; i <= current + 1; i++)
+            if (i >= 1 && i <= total) pages.Add(i);
+        if (current <= 3) { for (var i = 2; i <= Math.Min(4, total); i++) pages.Add(i); }
+        if (current >= total - 2) { for (var i = Math.Max(1, total - 3); i < total; i++) pages.Add(i); }
+
+        var ordered = pages.OrderBy(x => x).ToList();
+        var prev = 0;
+        foreach (var p in ordered)
+        {
+            if (prev != 0 && p - prev > 1) yield return -1; // ellipsis marker
+            yield return p;
+            prev = p;
+        }
+    }
+}

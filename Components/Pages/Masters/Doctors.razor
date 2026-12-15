@@ -1,0 +1,687 @@
+@page "/masters/doctors"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+@inject ToastService Toasts
+@inject AuthenticationStateProvider AuthProvider
+
+<PageTitle>@(_showForm ? (_editingId > 0 ? "Edit Doctor" : "Add New Doctor") : "Doctors") - OTMS</PageTitle>
+
+<PageHeader Title="@(_showForm ? (_editingId > 0 ? "Edit Doctor" : "Add New Doctor") : "Doctors")"
+            Subtitle="@(_showForm ? "Fill the doctor details and save." : "Doctors, consultants and committee members used across OTMS.")">
+    <Actions>
+        @if (_showForm)
+        {
+            <button type="button" class="btn btn-outline-secondary" @onclick="BackToList">
+                <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to Doctors
+            </button>
+        }
+        else
+        {
+            <button type="button" class="btn btn-accent" @onclick="StartAdd">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i> Add New
+            </button>
+        }
+    </Actions>
+</PageHeader>
+
+@if (!string.IsNullOrWhiteSpace(_pageMessage))
+{
+    <div class="alert alert-@_pageMessageTone d-flex align-items-center gap-2 doc-alert" role="alert">
+        <i class="fa @MessageIcon" aria-hidden="true"></i>
+        <span class="flex-grow-1">@_pageMessage</span>
+        <button type="button" class="btn-close" aria-label="Close" @onclick="DismissMessage"></button>
+    </div>
+}
+
+@if (_showForm)
+{
+    <div class="card">
+        <div class="card-header">@(_editingId > 0 ? "Edit Doctor Details" : "Doctor Details")</div>
+        <div class="card-body">
+            <div class="doc-section-title">Personal Details</div>
+            <div class="row g-3">
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docType">Doctor Type <span class="req-star">*</span></label>
+                    <select id="docType" class="form-select" @bind="_docType">
+                        <option value="0">--Select--</option>
+                        <option value="Chairperson">Chairperson</option>
+                        <option value="Consultant">Consultant</option>
+                        <option value="Government Nominee">Government Nominee</option>
+                        <option value="Hospital Committee Member">Hospital Committee Member</option>
+                        <option value="Lab Incharge">Lab Incharge</option>
+                        <option value="Physician">Physician</option>
+                        <option value="Senior Consulatnt">Senior Consulatnt</option>
+                        <option value="Surgeon">Surgeon</option>
+                    </select>
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docName">Name <span class="req-star">*</span></label>
+                    <input id="docName" class="form-control" maxlength="50" placeholder="Doctor Name" @bind="_name" />
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docGender">Gender <span class="req-star">*</span></label>
+                    <select id="docGender" class="form-select" @bind="_gender">
+                        <option value="0">--Select--</option>
+                        <option value="Male">Male</option>
+                        <option value="Female">Female</option>
+                    </select>
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docDob">Date of Birth</label>
+                    <DatePicker InputId="docDob" @bind-Value="_dob" />
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docPhone">Phone Number</label>
+                    <input id="docPhone" class="form-control" maxlength="50" placeholder="Phone number" @bind="_phone" />
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docEmail">Email</label>
+                    <input id="docEmail" class="form-control" maxlength="100" placeholder="Email" @bind="_email" />
+                </div>
+            </div>
+
+            <div class="row g-3 mt-0">
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docQualification">Qualification/Degree</label>
+                    <select id="docQualification" class="form-select" @bind="_qualificationId">
+                        <option value="0">--Select--</option>
+                        @foreach (var q in _qualifications)
+                        {
+                            <option value="@q.Id">@q.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docPassingYear">Passing year</label>
+                    <select id="docPassingYear" class="form-select" @bind="_passingYear">
+                        <option value="0">--Select--</option>
+                        @foreach (var y in _passingYears)
+                        {
+                            <option value="@y">@y</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docInstitute">College/University</label>
+                    <input id="docInstitute" class="form-control" maxlength="250" placeholder="College/University name" @bind="_institute" />
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docRegistration">Registration number</label>
+                    <input id="docRegistration" class="form-control" maxlength="50" placeholder="Registration number" @bind="_registration" />
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docWorkingHospital">Working Hospital/Clinic</label>
+                    <input id="docWorkingHospital" class="form-control" placeholder="Currently working Hospital/Clinic" @bind="_workingHospital" />
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docDesignation">Designation</label>
+                    <select id="docDesignation" class="form-select" @bind="_designationId">
+                        <option value="0">--Select--</option>
+                        @foreach (var d in _designations)
+                        {
+                            <option value="@d.Id">@d.Name</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            <div class="doc-section-title mt-4">Corresponding Address</div>
+            <div class="row g-3">
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docCpStreet">Address <span class="req-star">*</span></label>
+                    <input id="docCpStreet" class="form-control" maxlength="250" @bind="_cpStreet" />
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docCpCity">City <span class="req-star">*</span></label>
+                    <input id="docCpCity" class="form-control" maxlength="100" @bind="_cpCity" />
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docCpState">State <span class="req-star">*</span></label>
+                    <input id="docCpState" class="form-control" maxlength="100" @bind="_cpState" />
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docCpCountry">Country <span class="req-star">*</span></label>
+                    <input id="docCpCountry" class="form-control" maxlength="100" @bind="_cpCountry" />
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docCpPincode">Zip Code/Pin Code <span class="req-star">*</span></label>
+                    <input id="docCpPincode" class="form-control" maxlength="10" @bind="_cpPincode" />
+                </div>
+                <div class="col-md-6 col-xl-2 d-flex align-items-end">
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="docSameAddress" checked="@_sameAddress" @onchange="OnSameAddressChanged" />
+                        <label class="form-check-label" for="docSameAddress">Same As Address</label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="doc-section-title mt-4">Permanent Address</div>
+            <div class="row g-3">
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docPaddStreet">Address</label>
+                    <input id="docPaddStreet" class="form-control" maxlength="250" @bind="_paddStreet" />
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docPaddCity">City</label>
+                    <input id="docPaddCity" class="form-control" maxlength="100" @bind="_paddCity" />
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docPaddState">State</label>
+                    <input id="docPaddState" class="form-control" maxlength="100" @bind="_paddState" />
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docPaddCountry">Country</label>
+                    <input id="docPaddCountry" class="form-control" maxlength="100" @bind="_paddCountry" />
+                </div>
+                <div class="col-md-6 col-xl-2">
+                    <label class="form-label" for="docPaddPincode">Zip Code/Pin Code</label>
+                    <input id="docPaddPincode" class="form-control" maxlength="10" @bind="_paddPincode" />
+                </div>
+            </div>
+
+            <div class="row g-3 mt-0">
+                <div class="col-lg-8">
+                    <label class="form-label" for="docRemarks">Remarks/Comments</label>
+                    <textarea id="docRemarks" class="form-control" rows="4" placeholder="Write any remarks/comments about doctor..." @bind="_remarks"></textarea>
+                </div>
+            </div>
+
+            <div class="mt-4 d-flex gap-2 justify-content-end">
+                <button type="button" class="btn btn-primary" @onclick="SaveAsync" disabled="@_saving">
+                    @(_saving ? "Saving..." : "Save")
+                </button>
+                <button type="button" class="btn btn-info" @onclick="ClearForm" disabled="@_saving">Clear</button>
+            </div>
+        </div>
+    </div>
+}
+else
+{
+    <div class="card">
+        <div class="table-toolbar">
+            <input class="form-control" placeholder="Search doctors..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
+            <TablePager Total="FilteredDoctors.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th style="width:70px;">Image</th>
+                        <th>Name</th>
+                        <th>Gender</th>
+                        <th>Date of Birth</th>
+                        <th>Doctor Type</th>
+                        <th>Email</th>
+                        <th>Phone No</th>
+                        <th class="text-end" style="width:130px;">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in PagedDoctors)
+                    {
+                        var id = item.I("DoctorId");
+                        var imagePath = item.S("ImagePath");
+                        <tr>
+                            <td>
+                                @if (!string.IsNullOrWhiteSpace(imagePath))
+                                {
+                                    <img src="/UploadedDocuments/DoctorImages/@imagePath" alt="@item.S("Name")" class="doc-avatar" />
+                                }
+                                else
+                                {
+                                    <span class="doc-avatar doc-avatar-empty"><i class="fa fa-user-md" aria-hidden="true"></i></span>
+                                }
+                            </td>
+                            <td class="fw-semibold">@item.S("Name")</td>
+                            <td>@item.S("Gender")</td>
+                            <td>@item.S("DateOfBirthLabel")</td>
+                            <td>@item.S("DoctorType")</td>
+                            <td class="text-muted">@item.S("Email")</td>
+                            <td>@item.S("PhoneNo")</td>
+                            <td class="action-cell text-end">
+                                <button type="button" class="btn btn-icon btn-icon-edit" title="Edit" aria-label="Edit"
+                                        @onclick="() => StartEditAsync(id)">
+                                    <i class="bi bi-pencil" aria-hidden="true"></i>
+                                </button>
+                                <button type="button" class="btn btn-icon btn-icon-delete" title="Delete" aria-label="Delete"
+                                        @onclick="() => AskDelete(id)">
+                                    <i class="bi bi-trash" aria-hidden="true"></i>
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                    @if (PagedDoctors.Count == 0)
+                    {
+                        <tr><td colspan="8" class="text-center text-muted py-4">No record(s) found !</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+<ConfirmDialog Show="_confirmDelete" Title="Delete Doctor" Message="Do you want to Delete?" OnConfirm="ConfirmDeleteAsync" OnCancel="CancelDelete" />
+
+<style>
+    .doc-alert { border-radius: 9px; font-size: 13px; }
+    .doc-alert .btn-close { font-size: 10px; }
+    .doc-section-title { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #0b5ed7; margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid #e5eaf1; }
+    .doc-avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1px solid #d7dee8; background: #fff; }
+    .doc-avatar-empty { display: inline-flex; align-items: center; justify-content: center; background: #eef4ff; color: #0b5ed7; font-size: 15px; }
+</style>
+
+@code {
+    private sealed record Option(int Id, string Name);
+
+    private List<Row> _doctors = new();
+    private List<Option> _qualifications = new();
+    private List<Option> _designations = new();
+    private List<int> _passingYears = new();
+
+    private bool _showForm;
+    private int _editingId;
+    private bool _saving;
+    private string _user = "system";
+    private string _pageMessage = "";
+    private string _pageMessageTone = "info";
+
+    private string _search = "";
+    private int _page = 1;
+    private const int PageSize = 10;
+    private bool _confirmDelete;
+    private int _deleteId;
+
+    // Form fields
+    private string _docType = "0";
+    private string _name = "";
+    private string _gender = "0";
+    private string _dob = "";
+    private string _phone = "";
+    private string _email = "";
+    private int _qualificationId;
+    private int _passingYear;
+    private string _institute = "";
+    private string _registration = "";
+    private string _workingHospital = "";
+    private int _designationId;
+    private string _cpStreet = "";
+    private string _cpCity = "";
+    private string _cpState = "";
+    private string _cpCountry = "";
+    private string _cpPincode = "";
+    private bool _sameAddress;
+    private string _paddStreet = "";
+    private string _paddCity = "";
+    private string _paddState = "";
+    private string _paddCountry = "";
+    private string _paddPincode = "";
+    private string _remarks = "";
+    private string _imagePath = "";
+
+    private List<Row> FilteredDoctors => _doctors.Where(d =>
+        string.IsNullOrWhiteSpace(_search)
+        || d.S("Name").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || d.S("Gender").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || d.S("DateOfBirthLabel").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || d.S("DoctorType").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || d.S("Email").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || d.S("PhoneNo").Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private List<Row> PagedDoctors => FilteredDoctors.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+
+    private string MessageIcon => _pageMessageTone switch
+    {
+        "success" => "fa-check-circle",
+        "warning" => "fa-exclamation-triangle",
+        "danger" => "fa-exclamation-circle",
+        _ => "fa-info-circle"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        _user = state.User.Identity?.Name ?? "system";
+        _passingYears = Enumerable.Range(DateTime.Now.Year - 50, 51).OrderByDescending(y => y).ToList();
+        await LoadLookupsAsync();
+        await LoadListAsync();
+    }
+
+    private async Task LoadLookupsAsync()
+    {
+        try
+        {
+            _qualifications = (await Repo.ListDoctorQualificationsAsync())
+                .Select(r => new Option(r.I("QualificationId"), r.S("Qualification"))).ToList();
+            _designations = (await Repo.ListDoctorDesignationsAsync())
+                .Select(r => new Option(r.I("DesignationId"), r.S("Designation"))).ToList();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not load dropdowns: " + ex.Message);
+        }
+    }
+
+    private async Task LoadListAsync()
+    {
+        try
+        {
+            _doctors = await Repo.ListDoctorsMasterAsync();
+            var pages = Math.Max(1, (int)Math.Ceiling(FilteredDoctors.Count / (double)PageSize));
+            if (_page > pages) _page = 1;
+        }
+        catch (Exception ex)
+        {
+            _doctors = new List<Row>();
+            Toasts.ShowError("Could not load doctors: " + ex.Message);
+        }
+    }
+
+    private void ResetPage() => _page = 1;
+
+    private void StartAdd()
+    {
+        ResetFields();
+        _editingId = 0;
+        _showForm = true;
+        ShowMessage("", "info");
+    }
+
+    private async Task StartEditAsync(int doctorId)
+    {
+        ShowMessage("", "info");
+        try
+        {
+            var row = await Repo.GetDoctorForEditAsync(doctorId);
+            if (row is null)
+            {
+                Toasts.ShowError("Doctor not found.");
+                return;
+            }
+
+            _name = row.S("Name");
+            _docType = row.S("DoctorType");
+            _dob = row.S("DateOfBirthText");
+            _phone = row.S("PhoneNo");
+            _gender = row.S("Gender");
+            _registration = row.S("RegistratioinNumber");
+            _institute = row.S("MedicalInstituteName");
+            _qualificationId = row.I("QualificationId");
+            _passingYear = row.I("PassingYear");
+            _designationId = row.I("DesignationId");
+            _workingHospital = row.S("CurrentlyWorkingHostpial");
+            _email = row.S("Email");
+            _cpStreet = row.S("CorrespondingAddress");
+            _cpCity = row.S("CorrespondingCity");
+            _cpState = row.S("CorrespondingState");
+            _cpCountry = row.S("CorrespondingCountry");
+            _cpPincode = row.S("CorrespondingPincode");
+            _paddStreet = row.S("PermanentAddress");
+            _paddCity = row.S("PermanentCity");
+            _paddState = row.S("PermanentState");
+            _paddCountry = row.S("PermanentCountry");
+            _paddPincode = row.S("PermanentPincode");
+            _remarks = row.S("Remarks");
+            _imagePath = row.S("ImagePath");
+            _sameAddress = false;
+            _editingId = doctorId;
+            _showForm = true;
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not load doctor: " + ex.Message);
+        }
+    }
+
+    private async Task BackToList()
+    {
+        _showForm = false;
+        _editingId = 0;
+        ShowMessage("", "info");
+        await LoadListAsync();
+    }
+
+    private void OnSameAddressChanged(ChangeEventArgs args)
+    {
+        _sameAddress = args.Value is bool b && b;
+        if (_sameAddress)
+        {
+            _paddStreet = _cpStreet;
+            _paddCity = _cpCity;
+            _paddState = _cpState;
+            _paddCountry = _cpCountry;
+            _paddPincode = _cpPincode;
+        }
+        else
+        {
+            _paddStreet = "";
+            _paddCity = "";
+            _paddState = "";
+            _paddCountry = "";
+            _paddPincode = "";
+        }
+    }
+
+    private void ClearForm()
+    {
+        ResetFields();
+        ShowMessage("", "info");
+    }
+
+    private void ResetFields()
+    {
+        _docType = "0";
+        _name = "";
+        _gender = "0";
+        _dob = "";
+        _phone = "";
+        _email = "";
+        _qualificationId = 0;
+        _passingYear = 0;
+        _institute = "";
+        _registration = "";
+        _workingHospital = "";
+        _designationId = 0;
+        _cpStreet = "";
+        _cpCity = "";
+        _cpState = "";
+        _cpCountry = "";
+        _cpPincode = "";
+        _sameAddress = false;
+        _paddStreet = "";
+        _paddCity = "";
+        _paddState = "";
+        _paddCountry = "";
+        _paddPincode = "";
+        _remarks = "";
+        _imagePath = "";
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving) return;
+        ShowMessage("", "info");
+
+        // Same validation order and messages as legacy Doctor.aspx.cs.
+        var name = _name.Trim();
+        if (name.Length == 0)
+        {
+            ShowMessage("Name is required...", "danger");
+            return;
+        }
+
+        var docType = _docType.Trim();
+        if (docType == "0")
+        {
+            ShowMessage("DoctorType is required...", "danger");
+            return;
+        }
+
+        DateTime? dob = null;
+        if (!string.IsNullOrWhiteSpace(_dob))
+        {
+            var text = _dob.Trim();
+            string[] formats = ["dd/MM/yyyy", "d/M/yyyy", "dd/MMM/yyyy", "dd-MMM-yyyy", "yyyy-MM-dd"];
+            if (DateTime.TryParseExact(text, formats, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var parsed))
+            {
+                dob = parsed.Date;
+            }
+            else if (DateTime.TryParse(text, out var parsedAny))
+            {
+                dob = parsedAny.Date;
+            }
+            else
+            {
+                ShowMessage("Date of Birth is not valid...", "danger");
+                return;
+            }
+        }
+
+        var gender = _gender.Trim();
+        if (gender == "0")
+        {
+            ShowMessage("Gender is required...", "danger");
+            return;
+        }
+
+        var email = _email.Trim();
+        if (email.Length > 0 && !IsEmail(email))
+        {
+            ShowMessage("Email is not in valid format...", "danger");
+            return;
+        }
+
+        var cpStreet = _cpStreet.Trim();
+        if (cpStreet.Length == 0)
+        {
+            ShowMessage("Corresponding Address is required...", "danger");
+            return;
+        }
+        var cpCity = _cpCity.Trim();
+        if (cpCity.Length == 0)
+        {
+            ShowMessage("Corresponding City is required...", "danger");
+            return;
+        }
+        var cpState = _cpState.Trim();
+        if (cpState.Length == 0)
+        {
+            ShowMessage("Corresponding State is required...", "danger");
+            return;
+        }
+        var cpCountry = _cpCountry.Trim();
+        if (cpCountry.Length == 0)
+        {
+            ShowMessage("Corresponding Country is required...", "danger");
+            return;
+        }
+        var cpPincode = _cpPincode.Trim();
+        if (cpPincode.Length == 0)
+        {
+            ShowMessage("Corresponding Country Zip Code/Pin Code is required...", "danger");
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var isUpdate = _editingId > 0;
+            var result = await Repo.SaveDoctorMasterAsync(
+                _editingId, isUpdate ? "Update" : "Insert", _user,
+                name, gender, dob, docType,
+                _qualificationId, _institute.Trim(), _registration.Trim(), _passingYear, _designationId,
+                _workingHospital.Trim(), _phone.Trim(), email, isUpdate ? _imagePath : "",
+                _paddStreet, _paddCity, _paddState, _paddCountry, _paddPincode,
+                cpStreet, cpCity, cpState, cpCountry, cpPincode,
+                _remarks.Trim());
+
+            if (result == "Saved")
+            {
+                ShowMessage("Saved successfully...", "success");
+                await LoadListAsync();
+            }
+            else if (result == "Updated")
+            {
+                ShowMessage("Updated successfully...", "success");
+                await LoadListAsync();
+            }
+            else if (result == "Phone No already exsits")
+            {
+                ShowMessage(result + " ( Phone No should be unique )...", "danger");
+            }
+            else if (result == "Email already exsits")
+            {
+                ShowMessage(result + " (  should be unique )...", "danger");
+            }
+            else
+            {
+                ShowMessage("Something went wrong...", "danger");
+            }
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not save doctor: " + ex.Message);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void AskDelete(int doctorId)
+    {
+        _deleteId = doctorId;
+        _confirmDelete = true;
+    }
+
+    private void CancelDelete()
+    {
+        _confirmDelete = false;
+        _deleteId = 0;
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        _confirmDelete = false;
+        try
+        {
+            var result = await Repo.DeleteDoctorMasterAsync(_deleteId);
+            if (result == "Deleted")
+            {
+                ShowMessage("Deleted Successfully...", "success");
+                await LoadListAsync();
+            }
+            else if (!string.IsNullOrWhiteSpace(result))
+            {
+                ShowMessage(result, "danger");
+            }
+            else
+            {
+                ShowMessage("Something went wrong...", "danger");
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowMessage("Something went wrong...", "danger");
+            Toasts.ShowError("Could not delete doctor: " + ex.Message);
+        }
+    }
+
+    private void DismissMessage() => ShowMessage("", "info");
+
+    private void ShowMessage(string message, string tone)
+    {
+        _pageMessage = message;
+        _pageMessageTone = tone;
+    }
+
+    // Same email pattern as legacy Doctor.aspx.cs.
+    private const string MatchEmailPattern =
+        @"^(([\w-]+\.)+[\w-]+|([a-zA-Z]{1}|[\w-]{2,}))@"
+        + @"((([0-1]?[0-9]{1,2}|25[0-5]|2[0-4][0-9])\.([0-1]?[0-9]{1,2}|25[0-5]|2[0-4][0-9])\."
+        + @"([0-1]?[0-9]{1,2}|25[0-5]|2[0-4][0-9])\.([0-1]?[0-9]{1,2}|25[0-5]|2[0-4][0-9])){1}|"
+        + @"([a-zA-Z0-9]+[\w-]+\.)+[a-zA-Z]{1}[a-zA-Z0-9-]{1,23})$";
+
+    private static bool IsEmail(string email) => System.Text.RegularExpressions.Regex.IsMatch(email, MatchEmailPattern);
+}

@@ -1,0 +1,47 @@
+﻿@using OTMS.Blazor.Services
+@inject ToastService Toasts
+@implements IDisposable
+
+<div class="otms-toast-container" aria-live="polite" aria-atomic="true">
+    @foreach (var t in Toasts.Messages)
+    {
+        var css = t.Level switch
+        {
+            ToastLevel.Success => "otms-toast otms-toast-success",
+            ToastLevel.Error => "otms-toast otms-toast-error",
+            ToastLevel.Warning => "otms-toast otms-toast-warning",
+            _ => "otms-toast otms-toast-info"
+        };
+        var icon = t.Level switch
+        {
+            ToastLevel.Success => "bi bi-check-circle-fill",
+            ToastLevel.Error => "bi bi-exclamation-circle-fill",
+            ToastLevel.Warning => "bi bi-exclamation-triangle-fill",
+            _ => "bi bi-info-circle-fill"
+        };
+        <div class="@css" role="status">
+            <i class="@icon otms-toast-icon" aria-hidden="true"></i>
+            <div class="otms-toast-body">@t.Message</div>
+            <button type="button" class="otms-toast-close" aria-label="Close" title="Close" @onclick="() => Toasts.Remove(t.Id)">
+                <i class="bi bi-x" aria-hidden="true"></i>
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        Toasts.OnChange += HandleChange;
+    }
+
+    private void HandleChange()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        Toasts.OnChange -= HandleChange;
+    }
+}

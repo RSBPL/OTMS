@@ -1,0 +1,790 @@
+@page "/operation/upload-documents"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using System.Globalization
+@using System.Text.RegularExpressions
+@using Microsoft.AspNetCore.Hosting
+@inject OtmsRepository Repo
+@inject AuthenticationStateProvider AuthProvider
+@inject IWebHostEnvironment Env
+@inject IJSRuntime JS
+@inject ToastService Toasts
+
+<PageTitle>Upload Documents - OTMS</PageTitle>
+
+<PageHeader Title="Upload Documents" Subtitle="Select a case and transplant, then upload documents for the recipient, donor or next of kin." />
+
+<div class="upd-page">
+    <div class="upd-toolbar">
+        <div class="row g-3 align-items-end">
+            <div class="col-lg-4">
+                <label class="form-label" for="updCase">Case ID</label>
+                <select id="updCase" class="form-select" @bind="_caseId" @bind:after="OnCaseSelectedAsync"
+                        disabled="@(_loadingOptions || _loading)">
+                    <option value="">Select Case ID---</option>
+                    @foreach (var option in _caseOptions)
+                    {
+                        <option value="@option.S("CaseId")">@CaseOptionText(option)</option>
+                    }
+                </select>
+                @if (_loadingOptions)
+                {
+                    <div class="form-text"><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Loading cases...</div>
+                }
+            </div>
+
+            <div class="col-lg-3">
+                <label class="form-label" for="updTransplant">Transplant</label>
+                <select id="updTransplant" class="form-select" @bind="_donorId" @bind:after="OnTransplantChanged"
+                        disabled="@(_transplants.Count == 0 || _loading)">
+                    @if (_transplants.Count == 0)
+                    {
+                        <option value="0">Select Transplant---</option>
+                    }
+                    @foreach (var transplant in _transplants)
+                    {
+                        <option value="@transplant.I("DonorId")">@transplant.S("BodyPart")</option>
+                    }
+                </select>
+            </div>
+
+            <div class="col-lg-5 d-flex flex-wrap align-items-center gap-2">
+                <button type="button" class="btn btn-primary upd-action-btn" @onclick="SearchAsync" disabled="@_loading">
+                    <i class="fa fa-search" aria-hidden="true"></i> Search
+                </button>
+                <button type="button" class="btn btn-info upd-action-btn" @onclick="ClearAsync" disabled="@_loading">
+                    <i class="fa fa-eraser" aria-hidden="true"></i> Clear
+                </button>
+                <button type="button" class="btn btn-warning upd-action-btn" @onclick="GoBackAsync">
+                    <i class="fa fa-arrow-left" aria-hidden="true"></i> Go Back
+                </button>
+            </div>
+        </div>
+
+        @if (_loading)
+        {
+            <div class="d-flex align-items-center gap-2 mt-3 text-muted small">
+                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Loading case details...
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_pageMessage))
+        {
+            <div class="alert alert-@_pageMessageTone upd-alert mt-3 mb-0 d-flex align-items-center gap-2" role="alert">
+                <i class="fa @MessageIcon" aria-hidden="true"></i>
+                <span class="flex-grow-1">@((MarkupString)_pageMessage)</span>
+                <button type="button" class="btn-close" aria-label="Close" @onclick="DismissMessage"></button>
+            </div>
+        }
+    </div>
+
+    <div class="row g-3 mt-0">
+        @foreach (var person in People)
+        {
+            <div class="col-lg-6">
+                <div class="card h-100 border-0 shadow-sm" style="border-radius:16px;">
+                    <div class="card-header bg-white border-0 d-flex align-items-center gap-2 py-3 px-3">
+                        <span class="d-inline-flex align-items-center justify-content-center rounded-circle flex-shrink-0 bg-@person.Accent"
+                              style="width:42px;height:42px;">
+                            <i class="fa @person.Icon text-white" aria-hidden="true"></i>
+                        </span>
+                        <div class="lh-sm">
+                            <div class="fw-bold">@person.Title</div>
+                            <div class="text-muted small">@person.Subtitle</div>
+                        </div>
+                    </div>
+                    <div class="card-body pt-0 px-3 pb-3">
+                        <div class="row g-3">
+                            <div class="col-12 col-sm-5">
+                                <div class="rounded-3 overflow-hidden bg-light d-flex align-items-center justify-content-center mx-auto"
+                                     style="height:150px;max-width:150px;">
+                                    @if (PhotoMissing(person))
+                                    {
+                                        <div class="text-center text-secondary">
+                                            <i class="fa fa-user fa-3x opacity-50" aria-hidden="true"></i>
+                                            <div class="small mt-2">Photo not available</div>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <img src="@PhotoUrl(person.Row!)" alt="@person.Title photo"
+                                             class="w-100 h-100" style="object-fit:cover;"
+                                             @onerror="() => MarkPhotoMissing(person)" />
+                                    }
+                                </div>
+                            </div>
+                            <div class="col-12 col-sm-7">
+                                <div class="text-uppercase text-muted" style="font-size:.7rem;letter-spacing:.06em;">Name</div>
+                                <div class="fw-bold fs-5 lh-sm mb-2">@Plain(person.Row?.S("Name") ?? "")</div>
+
+                                <div class="d-flex flex-wrap gap-1 mb-2">
+                                    <span class="badge rounded-pill bg-light text-dark border fw-normal">UHID @Plain(person.Row?.S("UHID") ?? "")</span>
+                                </div>
+                                <div class="small text-muted mb-1"><strong class="text-dark">Gender:</strong> @Plain(person.Row?.S("Gender") ?? "")</div>
+                                <div class="small text-muted"><strong class="text-dark">Age:</strong> @Plain(person.Row?.S("Age") ?? "")</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="upd-section mt-3">
+        <div class="upd-section-head">
+            <span class="upd-section-icon upd-icon-blue"><i class="fa fa-folder-open-o" aria-hidden="true"></i></span>
+            <div class="me-auto lh-sm">
+                <div class="upd-section-title">Documents</div>
+                <div class="text-muted small">Add document rows with a file for each one, then upload all rows together.</div>
+            </div>
+        </div>
+        <div class="upd-section-body">
+            <ul class="nav nav-tabs upd-tabs">
+                <li class="nav-item">
+                    <button type="button" class="nav-link @(_activeTab == "upload" ? "active" : "")" @onclick='() => _activeTab = "upload"'>
+                        <i class="fa fa-upload" aria-hidden="true"></i> Upload Documents
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <button type="button" class="nav-link @(_activeTab == "uploaded" ? "active" : "")" @onclick='() => _activeTab = "uploaded"'>
+                        <i class="fa fa-th-list" aria-hidden="true"></i> Uploaded Documents
+                        @if (_uploadedDocs.Count > 0)
+                        {
+                            <span class="badge rounded-pill bg-light text-dark border ms-1">@_uploadedDocs.Count</span>
+                        }
+                    </button>
+                </li>
+            </ul>
+
+            @if (_activeTab == "upload")
+            {
+                <div class="table-responsive upd-table-wrap mt-3">
+                    <table class="table table-sm align-middle upd-table mb-0">
+                        <thead>
+                            <tr>
+                                <th style="width:13%;">Recipient/Donor/Kin <span class="text-danger">*</span></th>
+                                <th style="width:20%;">Document <span class="text-danger">*</span></th>
+                                <th style="width:16%;">Document No.</th>
+                                <th style="width:16%;">Issuing Authority</th>
+                                <th style="width:15%;">Place of Issue</th>
+                                <th style="width:12%;">Issue Date <span class="text-danger">*</span></th>
+                                <th style="width:8%;">Upload <span class="text-danger">*</span></th>
+                                <th style="width:6%;" class="text-end">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in _rows)
+                            {
+                                <tr @key="row">
+                                    <td>
+                                        <select class="form-select form-select-sm" @bind="row.RecipientOrDonor">
+                                            @foreach (var party in _partyOptions)
+                                            {
+                                                <option value="@party">@party</option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <select class="form-select form-select-sm" @bind="row.DocumentType">
+                                            @foreach (var type in _types)
+                                            {
+                                                <option value="@type.DocumentId">@type.DocumentName</option>
+                                            }
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <input class="form-control form-control-sm" maxlength="100" @bind="row.DocumentNo" />
+                                    </td>
+                                    <td>
+                                        <input class="form-control form-control-sm" maxlength="100" @bind="row.IssuingAuthority" />
+                                    </td>
+                                    <td>
+                                        <input class="form-control form-control-sm" maxlength="100" @bind="row.PlaceOfIssue" />
+                                    </td>
+                                    <td>
+                                        <DatePicker @bind-Value="row.IssueDate" />
+                                    </td>
+                                    <td>
+                                        <label class="btn btn-info btn-sm upd-file-btn mb-0">
+                                            <InputFile OnChange="e => OnFileSelectedAsync(row, e)" style="display:none" />
+                                            <i class="fa fa-upload" aria-hidden="true"></i>
+                                        </label>
+                                        @if (!string.IsNullOrWhiteSpace(row.FileName))
+                                        {
+                                            <div class="small text-muted text-truncate upd-file-name" title="@row.FileName">@row.FileName</div>
+                                        }
+                                    </td>
+                                    <td class="text-end">
+                                        <button type="button" class="btn btn-sm btn-danger" @onclick="() => DeleteRow(row)" disabled="@_uploading">
+                                            Delete
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3">
+                    <button type="button" class="btn btn-info btn-sm" @onclick="AddRow" disabled="@_uploading">
+                        <i class="fa fa-plus" aria-hidden="true"></i> Add more
+                    </button>
+                    <button type="button" class="btn btn-success btn-sm upd-upload-all" @onclick="UploadAllAsync" disabled="@_uploading">
+                        @if (_uploading)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                        }
+                        else
+                        {
+                            <i class="fa fa-cloud-upload" aria-hidden="true"></i>
+                        }
+                        Upload all
+                    </button>
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive upd-table-wrap mt-3">
+                    <table class="table table-sm align-middle upd-table mb-0">
+                        <thead>
+                            <tr>
+                                <th>Recipient/Donor/Kin</th>
+                                <th>Document Type</th>
+                                <th>Document No.</th>
+                                <th>Issuing Authority</th>
+                                <th>Place of Issue</th>
+                                <th>Date of Issue</th>
+                                <th style="width:6%;">View</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var doc in _uploadedDocs)
+                            {
+                                <tr>
+                                    <td>@doc.S("RecipientOrDonor")</td>
+                                    <td class="fw-semibold">@doc.S("DocumentName")</td>
+                                    <td>@doc.S("DocumentNo")</td>
+                                    <td>@doc.S("IssuingAuthority")</td>
+                                    <td>@doc.S("PlaceOfIssue")</td>
+                                    <td>@doc.S("DateOfIssue")</td>
+                                    <td>
+                                        <a href="@DocumentHref(doc)" target="_blank" rel="noopener" class="btn btn-sm btn-danger">
+                                            View
+                                        </a>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @if (_uploadedDocs.Count == 0)
+                {
+                    <div class="text-center text-danger mt-3">No Document(s) found !</div>
+                }
+            }
+        </div>
+    </div>
+</div>
+
+<style>
+    .upd-page { width: 100%; max-width: 1440px; margin: 0 auto; padding-bottom: 24px; }
+
+    .upd-toolbar {
+        padding: 16px 18px;
+        border: 1px solid #dce4ec;
+        border-radius: 12px;
+        background: linear-gradient(115deg, #ffffff 0%, #f7fbff 100%);
+        box-shadow: 0 3px 12px #193c5a0c;
+    }
+
+    .upd-toolbar .form-label { margin-bottom: 5px; color: #344f68; font-size: 12px; font-weight: 700; }
+
+    .upd-page .form-control, .upd-page .form-select {
+        min-height: 38px;
+        border-color: #d3dde8;
+        border-radius: 8px;
+        font-size: 13px;
+    }
+
+    .upd-page .form-control-sm, .upd-page .form-select-sm { min-height: 32px; font-size: 12.5px; }
+
+    .upd-page .form-control:focus, .upd-page .form-select:focus {
+        border-color: #4a93c7;
+        box-shadow: 0 0 0 3px #2e78ad1c;
+    }
+
+    .upd-page .otms-date-picker { width: 100%; min-width: 0; }
+    .upd-page .otms-date-picker .form-control { min-height: 32px; font-size: 12.5px; }
+    .upd-page .otms-date-picker .input-group-text { min-height: 32px; padding: 0 8px; }
+
+    .upd-action-btn { min-height: 38px; padding: 6px 16px; border-radius: 8px; font-weight: 650; white-space: nowrap; }
+    .upd-alert { border-radius: 9px; font-size: 13px; }
+    .upd-alert .btn-close { font-size: 10px; }
+
+    .upd-section {
+        overflow: hidden;
+        border: 1px solid #dce4ec;
+        border-radius: 12px;
+        background: #fff;
+        box-shadow: 0 3px 12px #193c5a0a;
+    }
+
+    .upd-section-head {
+        display: flex; align-items: center; gap: 12px;
+        padding: 14px 18px; border-bottom: 1px solid #e7edf3;
+        background: #fbfcfe;
+    }
+
+    .upd-section-icon {
+        display: grid; place-items: center; flex: 0 0 auto;
+        width: 40px; height: 40px; border-radius: 11px; font-size: 17px;
+    }
+    .upd-icon-blue { background: #e9f2fa; color: #2875aa; }
+    .upd-section-title { color: #173c5c; font-size: 14px; font-weight: 800; }
+    .upd-section-body { padding: 18px; }
+
+    .upd-tabs { gap: 4px; border-bottom: 1px solid #dde6ef; }
+    .upd-tabs .nav-link {
+        display: inline-flex; align-items: center; gap: 7px;
+        border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0;
+        color: #47627a; font-size: 13px; font-weight: 700; padding: 9px 14px;
+    }
+    .upd-tabs .nav-link:hover { background: #f1f7fc; color: #1c5c85; }
+    .upd-tabs .nav-link.active { border-color: #dde6ef; background: #fff; color: #1c5c85; }
+
+    .upd-table-wrap { border: 1px solid #e1e9f1; border-radius: 9px; }
+    .upd-table thead th {
+        padding: 9px 10px; border-bottom: 1px solid #dde6ef; background: #eef4f9;
+        color: #3d5872; font-size: 11.5px; font-weight: 750;
+        letter-spacing: .02em; text-transform: uppercase; vertical-align: middle;
+    }
+    .upd-table tbody td { padding: 8px 10px; border-color: #edf2f6; color: #2c4358; font-size: 12.5px; vertical-align: top; }
+    .upd-file-btn { height: 32px; padding: 5px 10px; border-radius: 7px; }
+    .upd-file-name { max-width: 110px; }
+    .upd-upload-all { min-width: 110px; }
+
+    @@media (max-width: 800px) {
+        .upd-toolbar, .upd-section-body { padding: 13px; }
+        .upd-section-head { flex-wrap: wrap; padding: 12px 13px; }
+    }
+</style>
+
+@code {
+    private sealed class PersonState
+    {
+        public bool IsRecipient { get; init; }
+        public string Title { get; init; } = "";
+        public Row? Row { get; set; }
+        public string PhotoKey => IsRecipient ? "Recipient" : "Donor";
+        public string Accent => IsRecipient ? "primary" : "success";
+        public string Icon => IsRecipient ? "fa-user" : "fa-heart";
+        public string Subtitle => IsRecipient ? "Receives the organ" : "Donates the organ";
+    }
+
+    private sealed class UploadRow
+    {
+        public string RecipientOrDonor { get; set; } = "Recipient";
+        public int DocumentType { get; set; }
+        public string DocumentNo { get; set; } = "";
+        public string IssuingAuthority { get; set; } = "";
+        public string PlaceOfIssue { get; set; } = "";
+        public string IssueDate { get; set; } = "";
+        public string FileName { get; set; } = "";
+        public byte[] FileBytes { get; set; } = Array.Empty<byte>();
+    }
+
+    private readonly PersonState _recipientPerson = new() { IsRecipient = true, Title = "Recipient Details" };
+    private readonly PersonState _donorPerson = new() { IsRecipient = false, Title = "Donor Details" };
+    private readonly HashSet<string> _missingPhotos = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<UploadRow> _rows = new();
+
+    private List<DocumentTypeRecord> _types = new();
+    private List<Row> _caseOptions = new();
+    private List<Row> _transplants = new();
+    private List<Row> _uploadedDocs = new();
+    private List<string> _partyOptions = new() { "Recipient", "Donor" };
+
+    private string _caseId = "";
+    private int _donorId;
+    private string _user = "system";
+    private string _activeTab = "upload";
+    private bool _loadingOptions;
+    private bool _loading;
+    private bool _uploading;
+    private string _pageMessage = "";
+    private string _pageMessageTone = "info";
+
+    private IEnumerable<PersonState> People => new[] { _recipientPerson, _donorPerson };
+
+    private string MessageIcon => _pageMessageTone switch
+    {
+        "success" => "fa-check-circle",
+        "warning" => "fa-exclamation-triangle",
+        "danger" => "fa-exclamation-circle",
+        _ => "fa-info-circle"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        _user = state.User.Identity?.Name ?? "system";
+
+        try
+        {
+            _types = await Repo.ListDocumentTypesAsync();
+        }
+        catch (Exception ex)
+        {
+            _types = new List<DocumentTypeRecord>();
+            Toasts.ShowError("Could not load document types: " + ex.Message);
+        }
+
+        ResetUploadRows();
+        await LoadCaseOptionsAsync();
+    }
+
+    private void ResetUploadRows()
+    {
+        _rows.Clear();
+        AddRow();
+    }
+
+    private void AddRow()
+    {
+        _rows.Add(new UploadRow
+        {
+            RecipientOrDonor = "Recipient",
+            DocumentType = _types.Count > 0 ? _types[0].DocumentId : 0
+        });
+    }
+
+    private void DeleteRow(UploadRow row) => _rows.Remove(row);
+
+    private async Task LoadCaseOptionsAsync()
+    {
+        _loadingOptions = true;
+        try
+        {
+            _caseOptions = await Repo.ListOpenCasesAsync();
+        }
+        catch (Exception ex)
+        {
+            _caseOptions = new List<Row>();
+            Toasts.ShowError("Could not load the case list: " + ex.Message);
+        }
+        finally
+        {
+            _loadingOptions = false;
+        }
+    }
+
+    private async Task OnCaseSelectedAsync()
+    {
+        ResetPeople();
+        ResetUploadRows();
+        _uploadedDocs = new List<Row>();
+        _transplants = new List<Row>();
+        _donorId = 0;
+        _partyOptions = new List<string> { "Recipient", "Donor" };
+        ShowMessage("", "info");
+
+        if (_caseId.Length == 0)
+        {
+            // Legacy ddlCaseID_SelectedIndexChanged message.
+            ShowMessage("Please select Case ID", "danger");
+            return;
+        }
+
+        try
+        {
+            _transplants = await Repo.GetAuthorisationTransplantsAsync(_caseId);
+            if (_transplants.Count > 0)
+                _donorId = _transplants[0].I("DonorId");
+        }
+        catch (Exception ex)
+        {
+            _transplants = new List<Row>();
+            _donorId = 0;
+            Toasts.ShowError("Could not load transplants: " + ex.Message);
+        }
+    }
+
+    private async Task OnTransplantChanged()
+    {
+        // Legacy ddlTransplant_SelectedIndexChanged clears the details and the uploaded list.
+        ResetPeople();
+        ShowMessage("", "info");
+        _uploadedDocs = new List<Row>();
+        _activeTab = "upload";
+        await Task.CompletedTask;
+    }
+
+    private async Task SearchAsync()
+    {
+        if (_caseId.Length == 0)
+        {
+            ShowMessage("Select Case Id...", "danger");
+            return;
+        }
+        if (_donorId == 0)
+        {
+            ShowMessage("Select Transplant...", "danger");
+            return;
+        }
+        if (_loading) return;
+
+        _loading = true;
+        ShowMessage("", "info");
+        ResetPeople();
+        try
+        {
+            await LoadPeopleAsync();
+            await LoadKinOptionsAsync();
+            await LoadUploadedAsync(_caseId, _donorId);
+            ResetUploadRows();
+        }
+        catch (Exception ex)
+        {
+            ShowMessage(ex.Message, "danger");
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadPeopleAsync()
+    {
+        var sets = await Repo.GetAuthorisationDetailsAsync(_caseId, _donorId);
+        _recipientPerson.Row = sets.Count > 0 ? sets[0].FirstOrDefault() : null;
+        _donorPerson.Row = sets.Count > 1 ? sets[1].FirstOrDefault() : null;
+        _missingPhotos.Clear();
+    }
+
+    private async Task LoadKinOptionsAsync()
+    {
+        var options = new List<string> { "Recipient", "Donor" };
+        if (_caseId.Length > 0)
+        {
+            try
+            {
+                if (await Repo.CheckKinsExistsByCaseIdAsync(_caseId))
+                    options.Add("Next of Kin");
+            }
+            catch
+            {
+                // The Kin option is optional; Recipient and Donor still work.
+            }
+        }
+        _partyOptions = options;
+    }
+
+    private async Task LoadUploadedAsync(string caseId, int donorId)
+    {
+        try
+        {
+            _uploadedDocs = await Repo.GetUploadedDocumentsDetailAsync(caseId, donorId);
+        }
+        catch (Exception ex)
+        {
+            _uploadedDocs = new List<Row>();
+            Toasts.ShowError("Could not load uploaded documents: " + ex.Message);
+        }
+
+        // Legacy BindUploadedDocuments opens the Uploaded tab when rows exist.
+        _activeTab = _uploadedDocs.Count > 0 ? "uploaded" : "upload";
+    }
+
+    private async Task ClearAsync()
+    {
+        _caseId = "";
+        _donorId = 0;
+        _transplants = new List<Row>();
+        _uploadedDocs = new List<Row>();
+        _partyOptions = new List<string> { "Recipient", "Donor" };
+        ResetPeople();
+        ResetUploadRows();
+        ShowMessage("", "info");
+        _activeTab = "upload";
+        await Task.CompletedTask;
+    }
+
+    private async Task GoBackAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("history.back");
+        }
+        catch
+        {
+            // Browser history may be empty.
+        }
+    }
+
+    private async Task OnFileSelectedAsync(UploadRow row, InputFileChangeEventArgs e)
+    {
+        try
+        {
+            row.FileName = e.File.Name;
+            await using var stream = e.File.OpenReadStream(25 * 1024 * 1024);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            row.FileBytes = buffer.ToArray();
+        }
+        catch (Exception ex)
+        {
+            row.FileName = "";
+            row.FileBytes = Array.Empty<byte>();
+            ShowMessage("Could not read the selected file: " + System.Net.WebUtility.HtmlEncode(ex.Message), "danger");
+        }
+    }
+
+    private async Task UploadAllAsync()
+    {
+        if (_caseId.Length == 0)
+        {
+            ShowMessage("Select Case Id...", "danger");
+            return;
+        }
+        if (_donorId == 0)
+        {
+            ShowMessage("Select Transplant...", "danger");
+            return;
+        }
+        if (_uploading) return;
+
+        // Validate all rows before anything is written (legacy ValidateDataAndUploadedFilesBeforeUpload).
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var dates = new List<DateTime>();
+        var rowNumber = 0;
+        foreach (var row in _rows)
+        {
+            rowNumber++;
+            var docName = _types.FirstOrDefault(t => t.DocumentId == row.DocumentType)?.DocumentName ?? "";
+            if (seen.Contains(row.RecipientOrDonor + "|" + row.DocumentType))
+            {
+                ShowMessage($"<b>{System.Net.WebUtility.HtmlEncode(docName)}</b> is selected more than once for <b>{System.Net.WebUtility.HtmlEncode(row.RecipientOrDonor)}</b>", "danger");
+                return;
+            }
+            if (row.FileBytes.Length == 0)
+            {
+                ShowMessage($"Please select file to upload at <b>{rowNumber}</b> row", "danger");
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(row.IssueDate))
+            {
+                ShowMessage($"Date of Issue is required... <b>{rowNumber}</b> row", "danger");
+                return;
+            }
+            if (!TryParseIssueDate(row.IssueDate, out var issueDate))
+            {
+                ShowMessage($"Date of Issue is not valid... <b>{rowNumber}</b> row", "danger");
+                return;
+            }
+            dates.Add(issueDate);
+            seen.Add(row.RecipientOrDonor + "|" + row.DocumentType);
+        }
+
+        _uploading = true;
+        try
+        {
+            var root = string.IsNullOrWhiteSpace(Env.WebRootPath)
+                ? Path.Combine(Env.ContentRootPath, "wwwroot")
+                : Env.WebRootPath;
+            var uploadDir = Path.Combine(root, "UploadedDocuments");
+            Directory.CreateDirectory(uploadDir);
+
+            var uploadCount = 0;
+            try
+            {
+                for (var i = 0; i < _rows.Count; i++)
+                {
+                    var row = _rows[i];
+                    var extension = Path.GetExtension(row.FileName);
+                    // Legacy file name: CaseId_RecipientOrDonor_DocumentType_DonorId.ext
+                    var documentName = $"{_caseId}_{row.RecipientOrDonor}_{row.DocumentType}_{_donorId}{extension}";
+                    var inserted = await Repo.InsertUploadedDocumentDetailAsync(
+                        _caseId, _donorId, row.RecipientOrDonor, row.DocumentType,
+                        NullIfEmpty(row.DocumentNo), NullIfEmpty(row.IssuingAuthority), NullIfEmpty(row.PlaceOfIssue),
+                        dates[i], documentName, _user);
+                    if (inserted > 0)
+                    {
+                        await File.WriteAllBytesAsync(Path.Combine(uploadDir, documentName), row.FileBytes);
+                        uploadCount++;
+                    }
+                }
+
+                ShowMessage($"<b>{uploadCount}</b> File(s) uploaded successfully", "success");
+                ResetUploadRows();
+                await LoadUploadedAsync(_caseId, _donorId);
+                _activeTab = "uploaded";
+            }
+            catch
+            {
+                ShowMessage("Some error occured during uploading files, please try again", "danger");
+            }
+        }
+        finally
+        {
+            _uploading = false;
+        }
+    }
+
+    private void ResetPeople()
+    {
+        _recipientPerson.Row = null;
+        _donorPerson.Row = null;
+        _missingPhotos.Clear();
+    }
+
+    private void DismissMessage() => ShowMessage("", "info");
+
+    private void ShowMessage(string message, string tone)
+    {
+        _pageMessage = message;
+        _pageMessageTone = tone;
+    }
+
+    private static string? NullIfEmpty(string? value)
+    {
+        var trimmed = (value ?? "").Trim();
+        return trimmed.Length == 0 ? null : trimmed;
+    }
+
+    private static string CaseOptionText(Row row)
+    {
+        var uhid = row.S("UhidNo").Trim();
+        return uhid.Length > 0 ? uhid : "Case " + row.S("CaseId");
+    }
+
+    private static string DocumentHref(Row doc)
+    {
+        var path = doc.S("DocumentPath").Trim();
+        if (path.Length == 0) return "#";
+        if (path.StartsWith("~/", StringComparison.Ordinal)) return "/" + path[2..];
+        return path.StartsWith("/", StringComparison.Ordinal) ? path : "/" + path;
+    }
+
+    private bool PhotoMissing(PersonState person)
+        => person.Row is null
+           || Plain(person.Row.S("FingerId")).Trim().Length == 0
+           || _missingPhotos.Contains(person.PhotoKey);
+
+    private void MarkPhotoMissing(PersonState person) => _missingPhotos.Add(person.PhotoKey);
+
+    private static string PhotoUrl(Row row)
+        => "/api/pre-registration/photo/" + Uri.EscapeDataString(Plain(row.S("FingerId")).Trim());
+
+    private static string Plain(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return "";
+        var text = Regex.Replace(html, "<[^>]+>", " ");
+        return Regex.Replace(text, @"\s+", " ").Trim();
+    }
+
+    private static bool TryParseIssueDate(string? text, out DateTime date)
+        => DateTime.TryParseExact(text?.Trim(),
+               new[] { "dd/MM/yyyy", "d/M/yyyy", "dd-MMM-yyyy", "dd/MMM/yyyy", "dd MMM yyyy" },
+               CultureInfo.InvariantCulture, DateTimeStyles.None, out date)
+           || DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+}

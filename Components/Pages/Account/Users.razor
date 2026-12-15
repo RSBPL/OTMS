@@ -1,0 +1,225 @@
+@page "/account/users"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+@inject ToastService Toasts
+
+<PageTitle>Users - OTMS</PageTitle>
+
+<PageHeader Title="User Master" Subtitle="Manage OTMS login users, roles, and units.">
+    <Actions>
+        <button class="btn btn-accent" @onclick="StartAdd">+ Add user</button>
+    </Actions>
+</PageHeader>
+
+@if (_showForm)
+{
+    <div class="card mb-3">
+        <div class="card-header">@(_isNew ? "New user" : $"Edit user - {_originalName}")</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">User name <span class="req-star">*</span></label>
+                    <input class="form-control" @bind="_userName" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Password @if(_isNew){<span class="req-star">*</span>} <span class="text-muted fw-normal">@(!_isNew ? "(leave blank to keep current)" : "")</span></label>
+                    <input class="form-control" type="password" @bind="_password" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Role <span class="req-star">*</span></label>
+                    <select class="form-select" @bind="_role">
+                        <option value="">Select role</option>
+                        @foreach (var role in _roles)
+                        {
+                            <option value="@role.S("Code")">@role.S("RoleDescription") (@role.S("Code"))</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Unit <span class="req-star">*</span></label>
+                    <select class="form-select" @bind="_unitCode">
+                        <option value="">Select unit</option>
+                        @foreach (var u in _units)
+                        {
+                            <option value="@u.S("U_Code")">@u.S("U_Name") (@u.S("U_Code"))</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <div class="mt-3 d-flex gap-2 justify-content-end">
+                <button class="btn btn-primary" @onclick="SaveAsync" disabled="@_saving">@(_saving ? "Saving..." : "Save")</button>
+                <button class="btn btn-outline-secondary" @onclick="CloseForm">Cancel</button>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="card mb-3">
+    <div class="table-toolbar">
+        <input class="form-control" placeholder="Search user, role, unit..." @bind="_search" @bind:event="oninput" />
+        <TablePager Total="Filtered.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>User name</th>
+                    <th>Role</th>
+                    <th>Unit</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in Paged)
+                {
+                    <tr>
+                        <td class="fw-semibold">@r.S("UsrName")</td>
+                        <td>@RoleName(r.S("L_Code"))</td>
+                        <td>@r.S("UnitName")</td>
+                        <td class="action-cell text-end">
+                            <button type="button" class="btn btn-icon btn-icon-edit" data-bs-toggle="tooltip" data-bs-title="Edit" title="Edit" aria-label="Edit" @onclick="() => Edit(r)"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-icon btn-icon-delete" data-bs-toggle="tooltip" data-bs-title="Delete" title="Delete" aria-label="Delete" @onclick="() => AskDelete(r)"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                        </td>
+                    </tr>
+                }
+                @if (Filtered.Count == 0)
+                {
+                    <tr><td colspan="4" class="text-center text-muted py-4">No users found.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<ConfirmDialog Show="_confirmDelete"
+               Title="Delete User"
+               Message="@($"Are you sure you want to delete user '{_deleteName}'?")"
+               OnConfirm="ConfirmDeleteAsync"
+               OnCancel="() => _confirmDelete = false" />
+
+@code {
+    private List<Row> _rows = new();
+    private List<Row> _roles = new();
+    private List<Row> _units = new();
+    private string _search = "";
+    private int _page = 1;
+    private const int PageSize = 7;
+
+    private bool _showForm;
+    private bool _isNew;
+    private bool _saving;
+    private string? _originalName;
+    private string _userName = "";
+    private string _password = "";
+    private string _role = "";
+    private string _unitCode = "";
+
+    private bool _confirmDelete;
+    private string _deleteName = "";
+
+    private List<Row> Filtered => _rows.Where(r =>
+        string.IsNullOrWhiteSpace(_search)
+        || r.S("UsrName").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || RoleName(r.S("L_Code")).Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || r.S("UnitName").Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private List<Row> Paged => Filtered.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+
+    private string RoleName(string code)
+    {
+        var role = _roles.FirstOrDefault(x => x.S("Code") == code);
+        var name = role?.S("RoleDescription");
+        if (!string.IsNullOrWhiteSpace(name)) return name;
+        return string.IsNullOrWhiteSpace(code) ? "" : code;
+    }
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _rows = await Repo.ListUsersAsync();
+            _roles = await Repo.ListRolesAsyncRows();
+            _units = await Repo.ListUnitsAsyncRows();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not load users: " + ex.Message);
+        }
+    }
+
+    private void StartAdd()
+    {
+        _isNew = true;
+        _originalName = null;
+        _userName = _password = _role = _unitCode = "";
+        _showForm = true;
+    }
+
+    private void Edit(Row r)
+    {
+        _isNew = false;
+        _originalName = r.S("UsrName");
+        _userName = r.S("UsrName");
+        _password = "";
+        _role = r.S("L_Code");
+        _unitCode = r.S("U_Code");
+        _showForm = true;
+    }
+
+    private void CloseForm() => _showForm = false;
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_userName) || string.IsNullOrWhiteSpace(_role) || string.IsNullOrWhiteSpace(_unitCode))
+        {
+            Toasts.ShowError("User name, role and unit are required.");
+            return;
+        }
+        if (_isNew && string.IsNullOrWhiteSpace(_password))
+        {
+            Toasts.ShowError("Password is required for a new user.");
+            return;
+        }
+
+        try
+        {
+            _saving = true;
+            await Repo.SaveUserAsync(_originalName, _userName.Trim(), _password, _unitCode, _role, _isNew);
+            _showForm = false;
+            Toasts.ShowSuccess(_isNew ? "User created." : "User updated.");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not save user: " + ex.Message);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void AskDelete(Row r)
+    {
+        _deleteName = r.S("UsrName");
+        _confirmDelete = true;
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        try
+        {
+            await Repo.DeleteUserAsync(_deleteName);
+            _confirmDelete = false;
+            Toasts.ShowSuccess("User deleted.");
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not delete user: " + ex.Message);
+        }
+    }
+}

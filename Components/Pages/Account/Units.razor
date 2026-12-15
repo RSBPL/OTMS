@@ -1,0 +1,205 @@
+@page "/account/units"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+@inject ToastService Toasts
+
+<PageTitle>Unit Master - OTMS</PageTitle>
+
+<PageHeader Title="Unit Master" Subtitle="Hospitals / transplant units registered in OTMS.">
+    <Actions>
+        <button class="btn btn-accent" @onclick="StartAdd">+ Add unit</button>
+    </Actions>
+</PageHeader>
+
+@if (_showForm)
+{
+    <div class="card mb-3">
+        <div class="card-header">@(_isNew ? "New unit" : $"Edit unit - {_code}")</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-2">
+                    <label class="form-label">Unit code <span class="req-star">*</span></label>
+                    <input class="form-control" @bind="_code" disabled="@(!_isNew)" maxlength="4" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Name <span class="req-star">*</span></label>
+                    <input class="form-control" @bind="_name" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Phone</label>
+                    <input class="form-control" @bind="_phone" type="tel" maxlength="20" placeholder="e.g. +91 9876543210" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Fax</label>
+                    <input class="form-control" @bind="_fax" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">Address</label>
+                    <input class="form-control" @bind="_address" />
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">Email</label>
+                    <input class="form-control" @bind="_email" type="email" placeholder="name@example.com" />
+                </div>
+            </div>
+            <div class="mt-3 d-flex gap-2 justify-content-end">
+                <button class="btn btn-primary" @onclick="SaveAsync" disabled="@_saving">@(_saving ? "Savingâ€¦" : "Save")</button>
+                <button class="btn btn-outline-secondary" @onclick="() => _showForm = false">Cancel</button>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="card">
+    <div class="table-toolbar">
+        <input class="form-control" placeholder="Search code, name, phone or email..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
+        <TablePager Total="FilteredUnits.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Code</th>
+                    <th>Name</th>
+                    <th>Address</th>
+                    <th>Phone</th>
+                    <th>Email</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var u in PagedUnits)
+                {
+                    <tr>
+                        <td><span class="chip">@u.U_Code</span></td>
+                        <td class="fw-semibold">@u.U_Name</td>
+                        <td class="text-muted">@u.U_Add</td>
+                        <td>@u.U_Phone</td>
+                        <td>@u.U_Email</td>
+                        <td class="action-cell text-end">
+                            <button type="button" class="btn btn-icon btn-icon-edit" data-bs-toggle="tooltip" data-bs-title="Edit" title="Edit" aria-label="Edit" @onclick="() => StartEdit(u)"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-icon btn-icon-delete" data-bs-toggle="tooltip" data-bs-title="Delete" title="Delete" aria-label="Delete" @onclick="() => AskDelete(u)"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                        </td>
+                    </tr>
+                }
+                @if (FilteredUnits.Count == 0)
+                {
+                    <tr><td colspan="6" class="text-center text-muted py-4">No units found.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<ConfirmDialog Show="_confirmDelete" Title="Delete Unit" Message="@($"Are you sure you want to delete unit '{_deleteName}' ({_deleteCode})?")" OnConfirm="ConfirmDeleteAsync" OnCancel="CancelDelete" />
+
+@code {
+    private List<UnitRecord> _units = new();
+    private string _search = "";
+    private int _page = 1;
+    private const int PageSize = 7;
+    private List<UnitRecord> FilteredUnits => _units.Where(u =>
+        string.IsNullOrWhiteSpace(_search)
+        || (u.U_Code ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || (u.U_Name ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || (u.U_Add ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || (u.U_Phone ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || (u.U_Email ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+    private List<UnitRecord> PagedUnits => FilteredUnits.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+    private void ResetPage() => _page = 1;
+    private bool _showForm;
+    private bool _isNew;
+    private bool _saving;
+    private string _code = "";
+    private string _name = "";
+    private string _address = "";
+    private string _phone = "";
+    private string _email = "";
+    private string _fax = "";
+    private bool _confirmDelete;
+    private string _deleteCode = "";
+    private string _deleteName = "";
+
+    protected override async Task OnInitializedAsync() => _units = await Repo.ListUnitsAsync();
+
+    private void StartAdd()
+    {
+        _showForm = true;
+        _isNew = true;
+        _code = _name = _address = _phone = _email = _fax = "";
+    }
+
+    private void StartEdit(UnitRecord u)
+    {
+        _showForm = true;
+        _isNew = false;
+        _code = u.U_Code;
+        _name = u.U_Name ?? "";
+        _address = u.U_Add ?? "";
+        _phone = u.U_Phone ?? "";
+        _email = u.U_Email ?? "";
+        _fax = u.U_Fax ?? "";
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_code) || string.IsNullOrWhiteSpace(_name))
+        {
+            Toasts.ShowError("Unit code and name are required.");
+            return;
+        }
+        var contactError = InputValidation.ValidateContactFields(_phone, _email);
+        if (contactError is not null)
+        {
+            Toasts.ShowError(contactError);
+            return;
+        }
+        try
+        {
+            _saving = true;
+            await Repo.SaveUnitAsync(_code.Trim(), _name.Trim(), _address, _phone, _email, _fax, _isNew);
+            Toasts.ShowSuccess(_isNew ? "Unit created." : "Unit updated.");
+            _showForm = false;
+            _units = await Repo.ListUnitsAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not save unit: " + ex.Message);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void AskDelete(UnitRecord u)
+    {
+        _deleteCode = u.U_Code;
+        _deleteName = u.U_Name ?? u.U_Code;
+        _confirmDelete = true;
+    }
+
+    private void CancelDelete()
+    {
+        _confirmDelete = false;
+        _deleteCode = "";
+        _deleteName = "";
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        try
+        {
+            await Repo.DeleteUnitAsync(_deleteCode);
+            _confirmDelete = false;
+            Toasts.ShowSuccess($"Unit '{_deleteCode}' deleted.");
+            _units = await Repo.ListUnitsAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not delete unit: " + ex.Message);
+        }
+    }
+}
+

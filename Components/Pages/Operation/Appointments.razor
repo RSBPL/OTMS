@@ -1,0 +1,71 @@
+@page "/operation/appointments"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+
+<PageTitle>Appointments - OTMS</PageTitle>
+
+<PageHeader Title="Manage Appointments" Subtitle="Recipients with a scheduled appointment date and mail status.">
+    <Actions>
+        <a class="btn btn-outline-primary" href="/operation/admission">Admission</a>
+        <a class="btn btn-outline-primary" href="/operation/registration">Registration</a>
+    </Actions>
+</PageHeader>
+
+<div class="card">
+    <div class="table-toolbar">
+        <input class="form-control" placeholder="Search case, recipient or UHID..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
+        <TablePager Total="Filtered.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Case</th><th>Recipient</th><th>UHID</th><th>Mobile</th><th>Appointment date</th><th>Mail sent</th><th>Registered</th></tr></thead>
+            <tbody>
+                @foreach (var r in Paged)
+                {
+                    <tr>
+                        <td><span class="chip">@r.S("CaseId")</span></td>
+                        <td class="fw-semibold">@r.S("RecipientName")</td>
+                        <td>@r.S("UHID")</td>
+                        <td>@r.S("MobileNo")</td>
+                        <td><span class="badge text-bg-info">@r.DateStr("AppointmentDate")</span></td>
+                        <td>
+                            @if (r.I("IsAppointmentMailSent") == 1)
+                            {
+                                <span class="badge text-bg-success">Sent</span>
+                            }
+                            else
+                            {
+                                <span class="badge text-bg-secondary">Not sent</span>
+                            }
+                        </td>
+                        <td class="text-muted">@r.DateStr("CreateDate")</td>
+                    </tr>
+                }
+                @if (Filtered.Count == 0)
+                {
+                    <tr><td colspan="7" class="text-center text-muted py-4">No appointments found.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private List<Row> _items = new();
+    private string _search = "";
+    private int _page = 1;
+    private const int PageSize = 7;
+
+    private List<Row> Filtered => string.IsNullOrWhiteSpace(_search)
+        ? _items
+        : _items.Where(r =>
+            r.S("RecipientName").Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+            r.S("CaseId").Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+            r.S("UHID").Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+    private List<Row> Paged => Filtered.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+    private void ResetPage() => _page = 1;
+
+    protected override async Task OnInitializedAsync() => _items = await Repo.ListAppointmentsAsync();
+}
+

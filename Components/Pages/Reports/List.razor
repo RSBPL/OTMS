@@ -1,0 +1,57 @@
+﻿@page "/reports/list"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+
+<PageTitle>Reports - OTMS</PageTitle>
+
+<PageHeader Title="Reports" Subtitle="Report catalogue carried over from the legacy OTMS menu." />
+
+<div class="row g-3">
+    @foreach (var r in _catalog)
+    {
+        var route = MenuService.ToRoute(r.S("URL"));
+        <div class="col-md-6 col-xl-4">
+            <div class="card h-100">
+                <div class="card-body d-flex flex-column">
+                    <div class="stat-icon mb-3">ðŸ“Š</div>
+                    <h5 class="mb-1">@r.S("MenuDescription")</h5>
+                    <div class="text-muted small mb-3">Menu @r.S("MenuCode") Â· @r.S("URL")</div>
+                    @if (!string.IsNullOrWhiteSpace(route))
+                    {
+                        <a class="btn btn-sm btn-outline-primary mt-auto align-self-start" href="@route">Open</a>
+                    }
+                    else
+                    {
+                        <span class="badge text-bg-secondary align-self-start mt-auto">Legacy report engine</span>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    <div class="col-md-6 col-xl-4">
+        <div class="card h-100">
+            <div class="card-body d-flex flex-column">
+                <div class="stat-icon mb-3">ðŸ“ˆ</div>
+                <h5 class="mb-1">MRD summary</h5>
+                <div class="text-muted small mb-3">Aggregated records department data</div>
+                <a class="btn btn-sm btn-accent mt-auto align-self-start" href="/reports/mrd">Open</a>
+            </div>
+        </div>
+    </div>
+
+    @if (_catalog.Count == 0)
+    {
+        <div class="col-12">
+            <div class="card"><div class="card-body text-muted">No reports configured in MenuMaster.</div></div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Row> _catalog = new();
+
+    protected override async Task OnInitializedAsync() => _catalog = await Repo.ReportCatalogAsync();
+}
+

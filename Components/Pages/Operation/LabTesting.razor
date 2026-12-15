@@ -1,0 +1,109 @@
+@page "/operation/lab-testing"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+
+<PageTitle>Lab Testing - OTMS</PageTitle>
+
+<PageHeader Title="Lab Testing" Subtitle="Laboratory verification queue and pending pre-registrations.">
+    <Actions>
+        <a class="btn btn-outline-primary" href="/operation/blood-verification">Blood verification</a>
+    </Actions>
+</PageHeader>
+
+<div class="card mb-3">
+    <div class="card-header d-flex justify-content-between align-items-center gap-2">
+        <span>Lab verification records</span>
+        <div class="d-flex align-items-center gap-2 ms-auto">
+            <input class="form-control form-control-sm" style="max-width:240px" placeholder="Search UHID or reason..." @bind="_searchLab" @bind:event="oninput" @bind:after="ResetLabPage" />
+            <TablePager Total="FilteredLab.Count" Page="_labPage" PageSize="PageSize" PageChanged="p => _labPage = p" />
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>#</th><th>UHID</th><th>Patient</th><th>Type</th><th>Blood</th><th>Status</th><th>Created</th></tr></thead>
+            <tbody>
+                @foreach (var r in PagedLab)
+                {
+                    <tr>
+                        <td><span class="chip">@r.S("Id")</span></td>
+                        <td>@r.S("Uhid")</td>
+                        <td class="fw-semibold">@r.S("PatientName")</td>
+                        <td>@r.S("Type")</td>
+                        <td>@r.S("BloodGroup")</td>
+                        <td><StatusBadge Status="@r.S("ApproveReject")" /></td>
+                        <td class="text-muted">@r.DateStr("CreateDate")</td>
+                    </tr>
+                }
+                @if (_lab.Count == 0)
+                {
+                    <tr><td colspan="7" class="text-center text-muted py-4">No lab verification records.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center gap-2">
+        <span>Pre-registrations awaiting lab / verification</span>
+        <div class="d-flex align-items-center gap-2 ms-auto">
+            <input class="form-control form-control-sm" style="max-width:240px" placeholder="Search UHID or name..." @bind="_searchPending" @bind:event="oninput" @bind:after="ResetPendingPage" />
+            <TablePager Total="FilteredPending.Count" Page="_pendingPage" PageSize="PageSize" PageChanged="p => _pendingPage = p" />
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>UHID</th><th>Name</th><th>Type</th><th>Blood</th><th>Status</th><th>Created</th></tr></thead>
+            <tbody>
+                @foreach (var r in PagedPending)
+                {
+                    <tr>
+                        <td><span class="chip">@r.S("UhidNo")</span></td>
+                        <td class="fw-semibold">@r.S("Name")</td>
+                        <td>@r.S("Type")</td>
+                        <td>@r.S("BloodGroup")</td>
+                        <td><StatusBadge Status="@r.S("Status")" /></td>
+                        <td class="text-muted">@r.DateStr("CreateDate")</td>
+                    </tr>
+                }
+                @if (_pending.Count == 0)
+                {
+                    <tr><td colspan="6" class="text-center text-muted py-4">Nothing pending.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private List<Row> _lab = new();
+    private List<Row> _pending = new();
+    private string _searchLab = "";
+    private string _searchPending = "";
+    private int _labPage = 1;
+    private int _pendingPage = 1;
+    private const int PageSize = 7;
+    private List<Row> FilteredLab => _lab.Where(r =>
+        string.IsNullOrWhiteSpace(_searchLab)
+        || r.S("UhidNo").Contains(_searchLab, StringComparison.OrdinalIgnoreCase)
+        || r.S("Reason").Contains(_searchLab, StringComparison.OrdinalIgnoreCase)
+        || r.S("Status").Contains(_searchLab, StringComparison.OrdinalIgnoreCase)).ToList();
+    private List<Row> FilteredPending => _pending.Where(r =>
+        string.IsNullOrWhiteSpace(_searchPending)
+        || r.S("UhidNo").Contains(_searchPending, StringComparison.OrdinalIgnoreCase)
+        || r.S("Name").Contains(_searchPending, StringComparison.OrdinalIgnoreCase)
+        || r.S("Type").Contains(_searchPending, StringComparison.OrdinalIgnoreCase)).ToList();
+    private List<Row> PagedLab => FilteredLab.Skip((_labPage - 1) * PageSize).Take(PageSize).ToList();
+    private List<Row> PagedPending => FilteredPending.Skip((_pendingPage - 1) * PageSize).Take(PageSize).ToList();
+    private void ResetLabPage() => _labPage = 1;
+    private void ResetPendingPage() => _pendingPage = 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _lab = await Repo.ListLabTestingAsync();
+        var pre = await Repo.ListPreRegistrationsAsync();
+        _pending = pre.Where(p => p.S("Status") == "Pending").Take(25).ToList();
+    }
+}
+

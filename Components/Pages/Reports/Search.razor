@@ -1,0 +1,128 @@
+@page "/reports/search"
+@using System.Globalization
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+
+<PageTitle>Search Reports - OTMS</PageTitle>
+
+<PageHeader Title="Search Reports" Subtitle="Search registered cases by case ID, recipient name or registration date.">
+    <Actions>
+        <a class="btn btn-outline-primary" href="/reports/mrd">MRD summary</a>
+    </Actions>
+</PageHeader>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-2">
+                <label class="form-label">Case ID</label>
+                <input class="form-control" @bind="_caseId" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Recipient name</label>
+                <input class="form-control" @bind="_name" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Registered from</label>
+                <DatePicker @bind-Value="FromDateText" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Registered to</label>
+                <DatePicker @bind-Value="ToDateText" />
+            </div>
+            <div class="col-md-3 d-flex gap-2">
+                <button class="btn btn-primary" @onclick="SearchAsync" disabled="@_loading">@(_loading ? "Searchingâ€¦" : "Search")</button>
+                <button class="btn btn-outline-secondary" @onclick="Clear">Clear</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (_searched)
+{
+    <div class="card">
+        <div class="table-toolbar">
+            <span class="fw-semibold">@_results.Count result(s)</span>
+            <TablePager Total="_results.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
+            <span class="text-muted small ms-auto">Latest first</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Case</th><th>Recipient</th><th>UHID</th><th>Gender</th><th>Blood</th>
+                        <th>Donor</th><th>Body part</th><th>Relationship</th><th>Registered</th><th>Transplant</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in Paged)
+                    {
+                        <tr>
+                            <td><span class="chip">@r.S("CaseId")</span></td>
+                            <td class="fw-semibold">@r.S("RecipientName")</td>
+                            <td>@r.S("UHID")</td>
+                            <td>@r.S("Gender")</td>
+                            <td>@r.S("BloodGroup")</td>
+                            <td>@r.S("DonorName")</td>
+                            <td>@r.S("BodyPart")</td>
+                            <td>@r.S("Relationship")</td>
+                            <td class="text-muted">@r.DateStr("CreateDate")</td>
+                            <td class="text-muted">@r.DateStr("TransplantDate")</td>
+                        </tr>
+                    }
+                    @if (_results.Count == 0)
+                    {
+                        <tr><td colspan="10" class="text-center text-muted py-4">No matching cases.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    private string _caseId = "";
+    private string _name = "";
+    private DateTime? _from;
+    private DateTime? _to;
+    private string FromDateText
+    {
+        get => _from?.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) ?? "";
+        set => _from = DateTime.TryParseExact(value, "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
+    }
+    private string ToDateText
+    {
+        get => _to?.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) ?? "";
+        set => _to = DateTime.TryParseExact(value, "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
+    }
+    private bool _loading;
+    private bool _searched;
+    private List<Row> _results = new();
+    private int _page = 1;
+    private const int PageSize = 7;
+    private List<Row> Paged => _results.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+
+    private async Task SearchAsync()
+    {
+        try
+        {
+            _loading = true;
+            _results = await Repo.SearchCasesAsync(_caseId.Trim(), _name.Trim(), _from, _to);
+            _searched = true;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void Clear()
+    {
+        _caseId = _name = "";
+        _from = _to = null;
+        _results = new();
+        _searched = false;
+    }
+}
+

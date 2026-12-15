@@ -1,0 +1,182 @@
+@page "/account/menus"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+@inject ToastService Toasts
+
+<PageTitle>Menu Management - OTMS</PageTitle>
+
+<PageHeader Title="Menu Management" Subtitle="The menu tree that feeds the role based navigation.">
+    <Actions>
+        <button class="btn btn-accent" @onclick="StartAdd">+ Add menu</button>
+    </Actions>
+</PageHeader>
+
+@if (_showForm)
+{
+    <div class="card mb-3">
+        <div class="card-header">@(_isNew ? "New menu" : $"Edit menu - {_originalCode}")</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-2">
+                    <label class="form-label">Menu code <span class="req-star">*</span></label>
+                    <input class="form-control" @bind="_menuCode" placeholder="e.g. 2.13" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">Description <span class="req-star">*</span></label>
+                    <input class="form-control" @bind="_description" />
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label">Legacy URL</label>
+                    <input class="form-control" @bind="_url" placeholder="~/Admin/Page.aspx" />
+                </div>
+                <div class="col-md-1">
+                    <label class="form-label">Seq</label>
+                    <input class="form-control" type="number" @bind="_sequence" />
+                </div>
+            </div>
+            <div class="mt-3 d-flex gap-2 justify-content-end">
+                <button class="btn btn-primary" @onclick="SaveAsync" disabled="@_saving">@(_saving ? "Savingâ€¦" : "Save")</button>
+                <button class="btn btn-outline-secondary" @onclick="() => _showForm = false">Cancel</button>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="card">
+    <div class="table-toolbar">
+        <input class="form-control" placeholder="Search code, description or URL..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
+        <TablePager Total="FilteredMenus.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr><th>Code</th><th>Description</th><th>Legacy URL</th><th>Sequence</th><th class="text-end">Actions</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var m in PagedMenus)
+                {
+                    <tr>
+                        <td><span class="chip">@m.MenuCode</span></td>
+                        <td class="fw-semibold" style="padding-left:@(Depth(m.MenuCode) * 18)px">@m.MenuDescription</td>
+                        <td class="text-muted small">@m.URL</td>
+                        <td>@m.SEQUENCE</td>
+                        <td class="action-cell text-end">
+                            <button type="button" class="btn btn-icon btn-icon-edit" data-bs-toggle="tooltip" data-bs-title="Edit" title="Edit" aria-label="Edit" @onclick="() => StartEdit(m)"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-icon btn-icon-delete" data-bs-toggle="tooltip" data-bs-title="Delete" title="Delete" aria-label="Delete" @onclick="() => AskDelete(m)"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                        </td>
+                    </tr>
+                }
+                @if (FilteredMenus.Count == 0)
+                {
+                    <tr><td colspan="5" class="text-center text-muted py-4">No menus found.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<ConfirmDialog Show="_confirmDelete" Title="Delete Menu" Message="@($"Are you sure you want to delete menu '{_deleteName}' ({_deleteCode})?")" OnConfirm="ConfirmDeleteAsync" OnCancel="CancelDelete" />
+
+@code {
+    private List<MenuRecord> _menus = new();
+    private string _search = "";
+    private int _page = 1;
+    private const int PageSize = 7;
+    private List<MenuRecord> FilteredMenus => _menus.Where(m =>
+        string.IsNullOrWhiteSpace(_search)
+        || (m.MenuCode ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || (m.MenuDescription ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || (m.URL ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+    private List<MenuRecord> PagedMenus => FilteredMenus.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+    private void ResetPage() => _page = 1;
+    private bool _showForm;
+    private bool _isNew;
+    private bool _saving;
+    private string _originalCode = "";
+    private string _menuCode = "";
+    private string _description = "";
+    private string _url = "";
+    private int _sequence;
+    private bool _confirmDelete;
+    private string _deleteCode = "";
+    private string _deleteName = "";
+
+    protected override async Task OnInitializedAsync() => _menus = await Repo.ListMenusAsync();
+
+    private static int Depth(string code) => code.Count(c => c == '.');
+
+    private void StartAdd()
+    {
+        _showForm = true;
+        _isNew = true;
+        _originalCode = _menuCode = _description = _url = "";
+        _sequence = 1;
+    }
+
+    private void StartEdit(MenuRecord m)
+    {
+        _showForm = true;
+        _isNew = false;
+        _originalCode = m.MenuCode;
+        _menuCode = m.MenuCode;
+        _description = m.MenuDescription ?? "";
+        _url = m.URL ?? "";
+        _sequence = m.SEQUENCE ?? 0;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_menuCode) || string.IsNullOrWhiteSpace(_description))
+        {
+            Toasts.ShowError("Menu code and description are required.");
+            return;
+        }
+        try
+        {
+            _saving = true;
+            await Repo.SaveMenuAsync(_originalCode, _menuCode.Trim(), _description.Trim(), _url?.Trim() ?? "", _sequence, _isNew);
+            Toasts.ShowSuccess(_isNew ? "Menu created." : "Menu updated.");
+            _showForm = false;
+            _menus = await Repo.ListMenusAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not save menu: " + ex.Message);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void AskDelete(MenuRecord m)
+    {
+        _deleteCode = m.MenuCode;
+        _deleteName = m.MenuDescription ?? m.MenuCode;
+        _confirmDelete = true;
+    }
+
+    private void CancelDelete()
+    {
+        _confirmDelete = false;
+        _deleteCode = "";
+        _deleteName = "";
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        try
+        {
+            await Repo.DeleteMenuAsync(_deleteCode);
+            _confirmDelete = false;
+            Toasts.ShowSuccess($"Menu '{_deleteCode}' deleted.");
+            _menus = await Repo.ListMenusAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not delete menu: " + ex.Message);
+        }
+    }
+}
+

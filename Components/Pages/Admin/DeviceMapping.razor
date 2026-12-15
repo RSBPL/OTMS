@@ -1,0 +1,227 @@
+@page "/admin/device-mapping"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+@inject ToastService Toasts
+
+<PageTitle>Map Devices With Locations - OTMS</PageTitle>
+
+<PageHeader Title="Map Devices With Locations" Subtitle="Map biometric nodes/devices to a unit/location.">
+    <Actions>
+        <a class="btn btn-outline-primary" href="/admin/devices">Registered devices</a>
+    </Actions>
+</PageHeader>
+
+<div class="card mb-3">
+    <div class="card-header">Map device to location</div>
+    <div class="card-body">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label">Select unit / location <span class="req-star">*</span></label>
+                <select class="form-select" @bind="_selectedUnit">
+                    <option value="">-- Select --</option>
+                    @foreach (var u in _units)
+                    {
+                        <option value="@u.S("U_Code")">@u.S("U_Name") (@u.S("U_Code"))</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label d-block">Options</label>
+                <div class="form-check mt-2">
+                    <input class="form-check-input" type="checkbox" id="overrideMap" @bind="_overrideExisting" />
+                    <label class="form-check-label text-danger fw-semibold" for="overrideMap">Override existing mapped device</label>
+                </div>
+            </div>
+            <div class="col-md-4 d-flex gap-2 justify-content-end">
+                <button class="btn btn-primary" @onclick="SaveAsync" disabled="@_saving">@(_saving ? "Saving..." : "Save & Update")</button>
+                <button class="btn btn-outline-secondary" @onclick="ClearSelection">Clear</button>
+            </div>
+        </div>
+
+        <div class="mt-3">
+            <label class="form-label">Nodes (Devices) <span class="req-star">*</span></label>
+            <div class="border rounded-3 p-3 bg-light-subtle" style="max-height:220px; overflow:auto;">
+                @if (_nodes.Count == 0)
+                {
+                    <div class="text-muted">No active nodes found.</div>
+                }
+                else
+                {
+                    <div class="row g-2">
+                        @foreach (var n in _nodes)
+                        {
+                            var id = n.S("NodeID");
+                            <div class="col-md-4 col-lg-3">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="node_@id" checked="@_selectedNodes.Contains(id)" @onchange="(e) => ToggleNode(id, e)" />
+                                    <label class="form-check-label" for="node_@id">
+                                        <span class="fw-semibold">@n.S("NodeName")</span>
+                                        <span class="text-muted">(@id)@(string.IsNullOrWhiteSpace(n.S("IP")) ? "" : " # " + n.S("IP"))</span>
+                                    </label>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+            <div class="small text-muted mt-1">Selected: @_selectedNodes.Count</div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="table-toolbar">
+        <select class="form-select" style="max-width:260px;" value="@_filterUnit" @onchange="OnFilterChanged">
+            <option value="All">All units</option>
+            @foreach (var u in _units)
+            {
+                <option value="@u.S("U_Code")">@u.S("U_Name")</option>
+            }
+        </select>
+        <input class="form-control" placeholder="Search node, unit, IP..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
+        <TablePager Total="Filtered.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr><th>Node ID</th><th>Node name</th><th>Location ID</th><th>Location name</th><th>IP address</th><th class="text-end">Action</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var m in Paged)
+                {
+                    <tr>
+                        <td><span class="chip">@m.S("NodeID")</span></td>
+                        <td class="fw-semibold">@m.S("NodeName")</td>
+                        <td>@m.S("LocationID")</td>
+                        <td>@m.S("LocationName")</td>
+                        <td>@m.S("IP")</td>
+                        <td class="action-cell text-end">
+                            <button type="button" class="btn btn-icon btn-icon-delete" data-bs-toggle="tooltip" data-bs-title="Delete" title="Delete" aria-label="Delete" @onclick="() => AskDelete(m)"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                        </td>
+                    </tr>
+                }
+                @if (Filtered.Count == 0)
+                {
+                    <tr><td colspan="6" class="text-center text-muted py-4">No mapped devices found.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<ConfirmDialog Show="_confirmDelete" Title="Remove Mapping" Message="@($"Remove device '{_deleteNode}' from location '{_deleteLocationName}'?")" OnConfirm="ConfirmDeleteAsync" OnCancel="CancelDelete" />
+
+@code {
+    private List<Row> _units = new();
+    private List<Row> _nodes = new();
+    private List<Row> _mappings = new();
+    private HashSet<string> _selectedNodes = new(StringComparer.OrdinalIgnoreCase);
+    private string _selectedUnit = "";
+    private string _filterUnit = "All";
+    private string _search = "";
+    private bool _overrideExisting;
+    private bool _saving;
+    private int _page = 1;
+    private const int PageSize = 7;
+
+    private bool _confirmDelete;
+    private string _deleteNode = "";
+    private string _deleteLocationId = "";
+    private string _deleteLocationName = "";
+
+    private List<Row> Filtered => _mappings.Where(m =>
+        string.IsNullOrWhiteSpace(_search)
+        || m.S("NodeID").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || m.S("NodeName").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || m.S("LocationID").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || m.S("LocationName").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || m.S("IP").Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+    private List<Row> Paged => Filtered.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+    private void ResetPage() => _page = 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _units = await Repo.ListUnitsAsyncRows();
+        _nodes = await Repo.ListActiveNodesAsync();
+        await LoadMappingsAsync();
+    }
+
+    private async Task LoadMappingsAsync()
+    {
+        _mappings = await Repo.ListDeviceMappingsAsync(_filterUnit);
+    }
+
+    private async Task OnFilterChanged(ChangeEventArgs e)
+    {
+        _filterUnit = e.Value?.ToString() ?? "All";
+        _page = 1;
+        await LoadMappingsAsync();
+    }
+
+    private void ToggleNode(string nodeId, ChangeEventArgs e)
+    {
+        var isChecked = e.Value is bool b && b;
+        if (isChecked) _selectedNodes.Add(nodeId);
+        else _selectedNodes.Remove(nodeId);
+    }
+
+    private void ClearSelection()
+    {
+        _selectedNodes.Clear();
+        _overrideExisting = false;
+        _selectedUnit = "";
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_selectedUnit) || _selectedUnit == "All")
+        {
+            Toasts.ShowError("Please select a unit/location.");
+            return;
+        }
+        if (_selectedNodes.Count == 0)
+        {
+            Toasts.ShowError("Please select at least one device.");
+            return;
+        }
+        try
+        {
+            _saving = true;
+            await Repo.SaveDeviceMappingAsync(_selectedUnit, _selectedNodes, _overrideExisting);
+            Toasts.ShowSuccess("Device mapping saved successfully.");
+            ClearSelection();
+            await LoadMappingsAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not save mapping: " + ex.Message);
+        }
+        finally { _saving = false; }
+    }
+
+    private void AskDelete(Row m)
+    {
+        _deleteNode = m.S("NodeID");
+        _deleteLocationId = m.S("LocationID");
+        _deleteLocationName = m.S("LocationName");
+        _confirmDelete = true;
+    }
+
+    private void CancelDelete() { _confirmDelete = false; _deleteNode = ""; _deleteLocationId = ""; _deleteLocationName = ""; }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        try
+        {
+            await Repo.DeleteDeviceMappingAsync(_deleteNode, _deleteLocationId);
+            _confirmDelete = false;
+            Toasts.ShowSuccess("Mapping removed.");
+            await LoadMappingsAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not remove mapping: " + ex.Message);
+        }
+    }
+}

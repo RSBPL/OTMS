@@ -1,0 +1,554 @@
+@page "/operation/pre-registration-verification"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using System.Diagnostics
+@inject OtmsRepository Repo
+@inject AuthenticationStateProvider AuthProvider
+@inject IHttpContextAccessor HttpContextAccessor
+@inject ToastService Toasts
+
+<PageTitle>Pre-Registration Verification - OTMS</PageTitle>
+
+<div class="prv-page">
+    <PageHeader Title="Pre-Registration Verification" Subtitle="Verify a patient's Face ID against an active registration machine.">
+        <Actions>
+            <span class="prv-device-mode"><i class="bi bi-cpu" aria-hidden="true"></i> @DeviceMode</span>
+        </Actions>
+    </PageHeader>
+
+    <section class="prv-search-card">
+        <div class="prv-search-heading">
+            <span class="prv-search-icon"><i class="bi bi-fingerprint" aria-hidden="true"></i></span>
+            <div>
+                <h2>Find pre-registrations</h2>
+                <p>Search by UHID, then ask the patient to scan their face at an active machine.</p>
+            </div>
+        </div>
+
+        <div class="row g-3 align-items-end">
+            <div class="col-md-4 col-lg-3">
+                <label class="form-label prv-label" for="verificationUhid">UHID Number</label>
+                <div class="pr-autocomplete">
+                    <input id="verificationUhid" class="form-control prv-input" @bind="_uhid" @bind:event="oninput" @bind:after="OnUhidChangedAsync"
+                           placeholder="Enter UHID Number" @onkeydown="OnSearchKeyDown"
+                           @onfocus="OpenUhidSuggestions" @onblur="HideUhidSuggestions"
+                           aria-autocomplete="list" aria-controls="verificationUhidSuggestions" aria-expanded="@_showUhidSuggestions"
+                           disabled="@(_searching || _activeVerificationKey is not null)" />
+                    @if (_showUhidSuggestions && _activeVerificationKey is null && !_searching)
+                    {
+                        <div id="verificationUhidSuggestions" class="pr-autocomplete-menu" role="listbox" aria-label="Matching UHIDs">
+                            @if (_loadingUhidSuggestions)
+                            {
+                                <div class="pr-autocomplete-status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Searching UHIDs…</div>
+                            }
+                            else if (_uhidSuggestions.Count == 0)
+                            {
+                                <div class="pr-autocomplete-status">No matching UHIDs found.</div>
+                            }
+                            else
+                            {
+                                @foreach (var suggestion in _uhidSuggestions)
+                                {
+                                    <button type="button" class="pr-autocomplete-option" role="option"
+                                            @onmousedown:preventDefault="true"
+                                            @onmousedown="() => SelectUhidSuggestion(suggestion)"
+                                            @onclick="() => SelectUhidSuggestion(suggestion)">
+                                        <span class="pr-autocomplete-avatar"><i class="bi bi-person" aria-hidden="true"></i></span>
+                                        <span class="pr-autocomplete-details">
+                                            <strong>@suggestion.S("UhidNo")</strong>
+                                            <small>@(string.IsNullOrWhiteSpace(suggestion.S("Name")) ? "Patient name unavailable" : suggestion.S("Name"))</small>
+                                        </span>
+                                        @if (!string.IsNullOrWhiteSpace(suggestion.S("MobileNo")))
+                                        {
+                                            <span class="pr-autocomplete-mobile">@suggestion.S("MobileNo")</span>
+                                        }
+                                    </button>
+                                }
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+            <div class="col-md-auto">
+                <label class="prv-switch">
+                    <input class="form-check-input" type="checkbox" @bind="_includeAllUhid" disabled="@(_searching || _activeVerificationKey is not null)" />
+                    <span>Include all UHIDs in this case</span>
+                </label>
+            </div>
+            <div class="col-auto">
+                <button type="button" class="btn btn-primary prv-search-button" @onclick="SearchAsync" disabled="@(_searching || _activeVerificationKey is not null)">
+                    @if (_searching)
+                    {
+                        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span><span>Loading</span>
+                    }
+                    else
+                    {
+                        <i class="bi bi-search" aria-hidden="true"></i><span>Search</span>
+                    }
+                </button>
+            </div>
+            @if (_hasSearched)
+            {
+                <div class="col-auto">
+                    <button type="button" class="btn btn-outline-secondary prv-clear-button" @onclick="ClearSearch" disabled="@(_activeVerificationKey is not null)">
+                        <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i><span>Clear</span>
+                    </button>
+                </div>
+            }
+        </div>
+    </section>
+
+    @if (_hasSearched)
+    {
+        <div class="prv-results-heading">
+            <div>
+                <h2>Patient verification</h2>
+                <p>UHID <strong>@_lastSearchedUhid</strong></p>
+            </div>
+            <span class="prv-result-count"><i class="bi bi-people" aria-hidden="true"></i>@_results.Count patient(s)</span>
+        </div>
+
+        @if (_searching)
+        {
+            <div class="prv-loading"><span class="spinner-border" aria-hidden="true"></span><span>Loading registration history…</span></div>
+        }
+        else if (_results.Count == 0)
+        {
+            <div class="prv-empty">
+                <span class="prv-empty-icon"><i class="bi bi-person-vcard" aria-hidden="true"></i></span>
+                <strong>No pre-registration records found</strong>
+                <span>Check the UHID and try searching again.</span>
+            </div>
+        }
+        else
+        {
+            <div class="prv-patient-grid">
+                @foreach (var patient in Paged)
+                {
+                    var key = VerificationKey(patient);
+                    var verificationText = VerificationText(patient);
+                    var canVerify = CanVerifyFinger(patient);
+                    var registered = IsFaceRegistered(patient);
+                    var hasFaceId = !string.IsNullOrWhiteSpace(PlainText(patient.S("FingerId")));
+                    <article class="prv-patient-card">
+                        <div class="prv-card-top">
+                            <div class="prv-patient-photo">
+                                @if (_missingPatientPhotos.Contains(key))
+                                {
+                                    <div class="prv-photo-placeholder"><i class="bi bi-person-vcard" aria-hidden="true"></i><span>No photo</span></div>
+                                }
+                                else
+                                {
+                                    <img src="@PatientPhotoUrl(patient)" alt="Patient photo" loading="lazy"
+                                         @onerror="() => MarkPatientPhotoMissing(key)" />
+                                }
+                            </div>
+                            <div class="prv-patient-heading">
+                                <div class="prv-type-tag">@(!string.IsNullOrWhiteSpace(patient.S("Type")) ? patient.S("Type") : "Patient")</div>
+                                <h3>@(string.IsNullOrWhiteSpace(patient.S("Name")) ? "Name unavailable" : patient.S("Name"))</h3>
+                                <span class="prv-uhid"><i class="bi bi-person-vcard" aria-hidden="true"></i>@patient.S("UhidNo")</span>
+                            </div>
+                        </div>
+
+                        <div class="prv-detail-grid">
+                            <div><span><i class="bi bi-gender-ambiguous" aria-hidden="true"></i>Gender</span><strong>@DisplayOrDash(patient.S("Gender"))</strong></div>
+                            <div><span><i class="bi bi-hourglass-split" aria-hidden="true"></i>Age</span><strong>@DisplayOrDash(patient.S("Age"))</strong></div>
+                            <div><span><i class="bi bi-fingerprint" aria-hidden="true"></i>Face ID</span><strong>@DisplayOrDash(patient.S("FingerId"))</strong></div>
+                        </div>
+
+                        <div class="prv-section-label"><span>Biometric status</span><span>Step by step</span></div>
+                        <div class="prv-workflow" aria-label="Face ID verification steps">
+                            <div class="prv-workflow-step @(registered ? "complete" : "pending")">
+                                <span class="prv-workflow-index">01</span>
+                                <span class="prv-workflow-copy"><small>Registration</small><strong>@(registered ? "Registered" : "Not Registered")</strong></span>
+                                <i class="bi @(registered ? "bi-check-circle-fill" : "bi-exclamation-circle-fill") prv-step-state" aria-hidden="true"></i>
+                            </div>
+                            <div class="prv-workflow-step @(IsMachineVerified(patient) ? "complete" : "pending")">
+                                <span class="prv-workflow-index">02</span>
+                                <span class="prv-workflow-copy"><small>Face verification</small><strong>@verificationText</strong></span>
+                                <i class="bi @(IsMachineVerified(patient) ? "bi-check-circle-fill" : "bi-shield-exclamation") prv-step-state" aria-hidden="true"></i>
+                            </div>
+                            <button type="button" class="prv-workflow-action" @onclick="() => VerifyFingerAsync(patient)"
+                                    title="@(!canVerify ? "EasyWDMS must report this Face ID as registered first." : IsMachineVerified(patient) ? "Verify this Face ID again" : "Verify this Face ID")"
+                                    disabled="@(!canVerify || _activeVerificationKey is not null)">
+                                <span class="prv-workflow-index">03</span>
+                                <span class="prv-workflow-copy"><small>Machine scan</small>
+                                    <strong>
+                                        @if (_activeVerificationKey == key)
+                                        {
+                                            <span>@(_verificationReadyKey == key ? "Scan Now…" : "Preparing…")</span>
+                                        }
+                                        else if (!hasFaceId)
+                                        {
+                                            <span>No Face ID</span>
+                                        }
+                                        else if (!canVerify)
+                                        {
+                                            <span>Verify Face</span>
+                                        }
+                                        else if (IsMachineVerified(patient))
+                                        {
+                                            <span>Verify Again</span>
+                                        }
+                                        else
+                                        {
+                                            <span>Verify Face</span>
+                                        }
+                                    </strong>
+                                </span>
+                                <i class="bi @(IsMachineVerified(patient) ? "bi-arrow-repeat" : hasFaceId ? "bi-camera" : "bi-lock")" aria-hidden="true"></i>
+                            </button>
+                        </div>
+
+                        @if (_verificationMessages.TryGetValue(key, out var message))
+                        {
+                            <div class="prv-device-message @VerificationMessageClass(key)">
+                                <i class="bi @VerificationMessageIcon(key)" aria-hidden="true"></i>
+                                @message
+                            </div>
+                        }
+
+                        <div class="prv-card-footer">
+                            @if (!hasFaceId)
+                            {
+                                <span class="prv-unavailable"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> No Face ID is linked to this registration.</span>
+                            }
+                            else if (!registered)
+                            {
+                                <span class="prv-unavailable"><i class="bi bi-info-circle" aria-hidden="true"></i> EasyWDMS reports Not Registered. Complete enrollment, then search again.</span>
+                            }
+                            else
+                            {
+                                <span class="prv-verify-hint"><i class="bi bi-info-circle" aria-hidden="true"></i> Ask the patient to scan their face on the reader.</span>
+                            }
+                        </div>
+                    </article>
+                }
+            </div>
+
+            @if (FilteredCount > PageSize)
+            {
+                <div class="prv-pager"><TablePager Total="FilteredCount" Page="_page" PageSize="PageSize" PageChanged="OnPageChanged" /></div>
+            }
+        }
+    }
+    else
+    {
+        <div class="prv-empty prv-empty-welcome">
+            <span class="prv-empty-icon"><i class="bi bi-fingerprint" aria-hidden="true"></i></span>
+            <strong>Ready for Face ID verification</strong>
+            <span>Enter a UHID to find its pre-registration records.</span>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Row> _results = new();
+    private readonly Dictionary<string, string> _verificationMessages = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, bool> _latestVerificationOutcome = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _missingPatientPhotos = new(StringComparer.OrdinalIgnoreCase);
+    private string _uhid = "";
+    private string _lastSearchedUhid = "";
+    private string _user = "system";
+    private string? _activeVerificationKey;
+    private string? _verificationReadyKey;
+    private List<Row> _uhidSuggestions = new();
+    private bool _showUhidSuggestions;
+    private bool _loadingUhidSuggestions;
+    private int _uhidSuggestionRequest;
+    private bool _includeAllUhid = true;
+    private bool _searching;
+    private bool _hasSearched;
+    private int _page = 1;
+    private const int PageSize = 8;
+
+    private string DeviceMode => string.IsNullOrWhiteSpace(Repo.AdmsDeviceSoftware()) ? "Fingerprint device" : Repo.AdmsDeviceSoftware();
+    private int FilteredCount => _results.Count;
+    private List<Row> Paged => _results.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        _user = state.User.Identity?.Name ?? "system";
+    }
+
+    private async Task SearchAsync()
+    {
+        if (_activeVerificationKey is not null) return;
+        _showUhidSuggestions = false;
+        ++_uhidSuggestionRequest;
+        var uhid = (_uhid ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(uhid))
+        {
+            Toasts.ShowError("Enter a UHID Number.");
+            return;
+        }
+
+        _searching = true;
+        _hasSearched = true;
+        _lastSearchedUhid = uhid;
+        _page = 1;
+        _verificationMessages.Clear();
+        _latestVerificationOutcome.Clear();
+        _missingPatientPhotos.Clear();
+        try
+        {
+            _results = await Repo.ListPreRegistrationFingerVerificationHistoryAsync(uhid, _includeAllUhid);
+            if (_results.Count == 0)
+                Toasts.ShowWarning("No pre-registration records found for this UHID.");
+        }
+        catch (Exception ex)
+        {
+            _results.Clear();
+            if (ex.Message.Contains("Pre-registration was not found", StringComparison.OrdinalIgnoreCase))
+                Toasts.ShowWarning("No pre-registration records were found for this UHID.");
+            else
+                Toasts.ShowError("Could not load machine verification history: " + ex.Message);
+        }
+        finally
+        {
+            _searching = false;
+        }
+    }
+
+    private async Task VerifyFingerAsync(Row patient)
+    {
+        var fingerId = PlainText(patient.S("FingerId")).Trim();
+        var uhid = patient.S("UhidNo").Trim();
+        var key = VerificationKey(patient);
+        if (string.IsNullOrWhiteSpace(fingerId) || string.IsNullOrWhiteSpace(uhid)) return;
+        if (_activeVerificationKey is not null) return;
+
+        _activeVerificationKey = key;
+        _verificationReadyKey = null;
+        _latestVerificationOutcome.Remove(key);
+        _verificationMessages[key] = "Preparing the reader check. Please wait…";
+        try
+        {
+            // Recheck enrollment on the server for every attempt; a stale search result cannot enable an unregistered Face ID.
+            if (!await Repo.IsFaceIdRegisteredInEasyWdmsAsync(fingerId))
+            {
+                patient["BioMetricRegistration"] = "Not Registered";
+                _verificationMessages[key] = "EasyWDMS no longer has a registered face for this Face ID. Complete enrollment before verifying.";
+                Toasts.ShowWarning("This Face ID is not registered in EasyWDMS.");
+                return;
+            }
+
+            var deviceSerialNumbers = await Repo.ListActiveFaceVerificationDeviceSerialNumbersAsync();
+            if (deviceSerialNumbers.Count == 0)
+                throw new InvalidOperationException("No active LAB or AUTH reader is configured in ActiveNodes.");
+
+            // High-water mark ensures only a new face-match event can approve this verification attempt.
+            var lastTransactionId = await Repo.GetLatestFaceVerificationTransactionIdAsync(deviceSerialNumbers);
+            _verificationReadyKey = key;
+            _verificationMessages[key] = "Reader ready. Ask the patient to scan their face on an active EasyWDMS reader.";
+            await InvokeAsync(StateHasChanged);
+            var timer = Stopwatch.StartNew();
+            while (timer.Elapsed < TimeSpan.FromSeconds(60))
+            {
+                // Like the old page, count only a fresh machine recognition for the searched Face ID.
+                // Another patient's reader event must not reject this patient's attempt.
+                if (await Repo.HasNewFaceVerificationTransactionAsync(fingerId, lastTransactionId, deviceSerialNumbers))
+                {
+                    var clientIp = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                    await Repo.RecordPreRegistrationFingerVerificationAsync(uhid, _user, clientIp, verified: true);
+                    _latestVerificationOutcome[key] = true;
+                    _verificationMessages[key] = "Face ID verification successful.";
+                    await RefreshVerificationHistoryAsync();
+                    Toasts.ShowSuccess("Face ID verification successful.");
+                    return;
+                }
+                _verificationMessages[key] = "Waiting for a fresh face match from the EasyWDMS reader…";
+                await InvokeAsync(StateHasChanged);
+                await Task.Delay(TimeSpan.FromSeconds(2));
+            }
+
+            // No reader event means verification was not completed. Persist the latest attempt as rejected.
+            _latestVerificationOutcome[key] = false;
+            var clientIpOnFailure = HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            await Repo.RecordPreRegistrationFingerVerificationAsync(uhid, _user, clientIpOnFailure, verified: false);
+            _verificationMessages[key] = "EasyWDMS did not report a fresh match for this Face ID within 60 seconds. Verification was not successful.";
+            await RefreshVerificationHistoryAsync();
+            Toasts.ShowError("No matching face scan was received. Status remains Not Verified.");
+        }
+        catch (Exception ex)
+        {
+            _verificationMessages[key] = "The verification attempt could not be completed or saved. Check the reader connection and try again.";
+            Toasts.ShowError("Face ID verification failed: " + ex.Message);
+        }
+        finally
+        {
+            _activeVerificationKey = null;
+            _verificationReadyKey = null;
+        }
+    }
+
+    private async Task OnUhidChangedAsync()
+    {
+        var request = ++_uhidSuggestionRequest;
+        var prefix = _uhid.Trim();
+        if (prefix.Length < 2)
+        {
+            _uhidSuggestions.Clear();
+            _showUhidSuggestions = false;
+            _loadingUhidSuggestions = false;
+            return;
+        }
+
+        _loadingUhidSuggestions = true;
+        _showUhidSuggestions = true;
+        try
+        {
+            await Task.Delay(220);
+            if (request != _uhidSuggestionRequest || prefix != _uhid.Trim()) return;
+            var matches = await Repo.SearchPatientUhidSuggestionsAsync(prefix);
+            if (request != _uhidSuggestionRequest || prefix != _uhid.Trim()) return;
+            _uhidSuggestions = matches;
+            _showUhidSuggestions = true;
+        }
+        catch
+        {
+            if (request == _uhidSuggestionRequest)
+                _uhidSuggestions.Clear();
+        }
+        finally
+        {
+            if (request == _uhidSuggestionRequest)
+                _loadingUhidSuggestions = false;
+        }
+    }
+
+    private void OpenUhidSuggestions()
+    {
+        _showUhidSuggestions = _uhid.Trim().Length >= 2;
+    }
+
+    private async Task HideUhidSuggestions()
+    {
+        await Task.Delay(180);
+        if (!_showUhidSuggestions) return;
+        _showUhidSuggestions = false;
+        _loadingUhidSuggestions = false;
+        ++_uhidSuggestionRequest;
+    }
+
+    private async Task SelectUhidSuggestion(Row suggestion)
+    {
+        _uhid = suggestion.S("UhidNo");
+        _uhidSuggestions = new List<Row> { suggestion };
+        _showUhidSuggestions = false;
+        _loadingUhidSuggestions = false;
+        ++_uhidSuggestionRequest;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private bool CanVerifyFinger(Row patient)
+    {
+        var fingerId = PlainText(patient.S("FingerId")).Trim();
+        // The legacy history procedure reports machine enrollment in BioMetricRegistration.
+        // Its original page disabled verification whenever this value contained "Not".
+        return !string.IsNullOrWhiteSpace(fingerId) && IsFaceRegistered(patient);
+    }
+
+    private bool IsFaceRegistered(Row patient)
+    {
+        var registration = PlainText(patient.S("BioMetricRegistration")).Trim();
+        return registration.Contains("Registered", StringComparison.OrdinalIgnoreCase)
+            && !registration.Contains("Not", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task RefreshVerificationHistoryAsync()
+    {
+        try
+        {
+            _results = await Repo.ListPreRegistrationFingerVerificationHistoryAsync(_lastSearchedUhid, _includeAllUhid);
+        }
+        catch
+        {
+            // The result just persisted remains available in _latestVerificationOutcome for this session.
+        }
+    }
+
+    private string PatientPhotoUrl(Row patient)
+        => "/api/pre-registration/photo/" + Uri.EscapeDataString(PlainText(patient.S("FingerId")).Trim());
+
+    private void MarkPatientPhotoMissing(string key)
+        => _missingPatientPhotos.Add(key);
+
+    private string VerificationText(Row patient)
+    {
+        var key = VerificationKey(patient);
+        if (_activeVerificationKey == key) return "Verifying";
+        if (_latestVerificationOutcome.TryGetValue(key, out var latestOutcome))
+            return latestOutcome ? "Verified" : "Not Verified";
+        var status = PlainText(patient.S("IsVerified"));
+        if (string.IsNullOrWhiteSpace(status)) return "Not Verified";
+        if (status.Contains("success", StringComparison.OrdinalIgnoreCase) ||
+            status.Contains("verified", StringComparison.OrdinalIgnoreCase) &&
+            !status.Contains("not", StringComparison.OrdinalIgnoreCase))
+            return "Verified";
+        if (status.Contains("not", StringComparison.OrdinalIgnoreCase) ||
+            status.Contains("fail", StringComparison.OrdinalIgnoreCase))
+            return "Not Verified";
+        if (status.Contains("pending", StringComparison.OrdinalIgnoreCase))
+            return "Pending";
+        return status;
+    }
+
+    private bool IsMachineVerified(Row patient)
+    {
+        if (_latestVerificationOutcome.TryGetValue(VerificationKey(patient), out var latestOutcome))
+            return latestOutcome;
+        var status = VerificationText(patient);
+        return status.Contains("success", StringComparison.OrdinalIgnoreCase)
+            || status.Contains("verified", StringComparison.OrdinalIgnoreCase)
+                && !status.Contains("not", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string VerificationMessageClass(string key)
+        => _latestVerificationOutcome.TryGetValue(key, out var succeeded)
+            ? succeeded ? "success" : "failure"
+            : "pending";
+
+    private string VerificationMessageIcon(string key)
+        => _latestVerificationOutcome.TryGetValue(key, out var succeeded)
+            ? succeeded ? "bi-check-circle-fill" : "bi-exclamation-circle-fill"
+            : "bi-fingerprint";
+
+    private static string VerificationKey(Row patient) => patient.S("UhidNo") + "|" + patient.S("FingerId");
+    private static string DisplayOrDash(string value)
+    {
+        var text = PlainText(value);
+        return string.IsNullOrWhiteSpace(text) ? "—" : text;
+    }
+
+    private static string PlainText(string? value)
+    {
+        var decoded = System.Net.WebUtility.HtmlDecode(value ?? "");
+        var text = System.Text.RegularExpressions.Regex.Replace(decoded, "<[^>]*>", " ");
+        return System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim();
+    }
+
+    private void ClearSearch()
+    {
+        if (_activeVerificationKey is not null) return;
+        _uhid = "";
+        _uhidSuggestions.Clear();
+        _showUhidSuggestions = false;
+        _loadingUhidSuggestions = false;
+        ++_uhidSuggestionRequest;
+        _lastSearchedUhid = "";
+        _results.Clear();
+        _verificationMessages.Clear();
+        _latestVerificationOutcome.Clear();
+        _includeAllUhid = true;
+        _hasSearched = false;
+        _page = 1;
+    }
+
+    private void OnPageChanged(int page) => _page = Math.Max(1, page);
+    private async Task OnSearchKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter") await SearchAsync();
+    }
+}

@@ -1,0 +1,722 @@
+@page "/operation/checklist-verification"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using System.Text
+@using System.Text.RegularExpressions
+@inject OtmsRepository Repo
+@inject AuthenticationStateProvider AuthProvider
+@inject IHttpContextAccessor HttpContextAccessor
+@inject ToastService Toasts
+@inject IJSRuntime JS
+
+<PageTitle>Check List Verification - OTMS</PageTitle>
+
+<style>
+    .chk-label { overflow-wrap: anywhere; }
+    @@media print {
+        .app-sidebar, .app-topbar, .no-print, #blazor-error-ui { display: none !important; }
+        .app-main { margin-left: 0 !important; }
+        .app-content { padding: 0 !important; }
+        .card { border: 0 !important; box-shadow: none !important; }
+        body { background: #fff !important; }
+    }
+</style>
+
+<PageHeader Title="Check List Verification" Subtitle="Select a UHID and transplant, verify both persons on the documents device, fill the physical check list, then save or approve." />
+
+<div class="card mb-1 no-print" style="overflow:visible;">
+    <div class="card-body">
+        <div class="row g-3 align-items-end">
+            <div class="col-lg-5">
+                <label class="form-label" for="chkCase">UHID</label>
+                <select id="chkCase" class="form-select" @bind="_caseId" @bind:after="OnCaseSelectedAsync"
+                        disabled="@(_loadingOptions || _loading)">
+                    <option value="">Select Case ID---</option>
+                    @foreach (var option in _caseOptions)
+                    {
+                        <option value="@option.S("CaseId")">@CaseOptionText(option)</option>
+                    }
+                </select>
+                @if (_loadingOptions)
+                {
+                    <div class="form-text"><span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Loading cases...</div>
+                }
+            </div>
+
+            <div class="col-lg-3">
+                <label class="form-label" for="chkTransplant">Transplant</label>
+                <select id="chkTransplant" class="form-select" @bind="_donorId" @bind:after="OnTransplantChanged"
+                        disabled="@(_transplants.Count == 0 || _loading)">
+                    @if (_transplants.Count == 0)
+                    {
+                        <option value="0">Select Transplant---</option>
+                    }
+                    @foreach (var transplant in _transplants)
+                    {
+                        <option value="@transplant.I("DonorId")">@transplant.S("BodyPart")</option>
+                    }
+                </select>
+            </div>
+
+            <div class="col-lg-4 d-flex gap-2">
+                <button type="button" class="btn btn-primary" @onclick="LoadCaseAsync" disabled="@_loading">
+                    Search
+                </button>
+                <button type="button" class="btn btn-outline-secondary" @onclick="ClearAsync" disabled="@_loading">
+                    Clear
+                </button>
+                <button type="button" class="btn btn-warning" @onclick="PrintAsync" disabled="@(!HasCase)">
+                    Print
+                </button>
+            </div>
+        </div>
+
+        @if (_loading)
+        {
+            <div class="d-flex align-items-center gap-2 mt-3 text-muted">
+                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Loading case details...
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_pageMessage))
+        {
+            <div class="alert alert-@_pageMessageTone mt-3 mb-0" role="alert">@((MarkupString)_pageMessage)</div>
+        }
+    </div>
+</div>
+
+@if (HasCase)
+{
+    <div class="row g-3 no-print">
+        @foreach (var person in People)
+        {
+            <div class="col-lg-6">
+                <div class="card h-100 border-0 shadow-sm" style="border-radius:16px;">
+                    <div class="card-header bg-white border-0 d-flex align-items-center gap-2 py-3 px-3">
+                        <span class="d-inline-flex align-items-center justify-content-center rounded-circle flex-shrink-0 bg-@person.Accent"
+                              style="width:42px;height:42px;">
+                            <i class="fa @person.Icon text-white" aria-hidden="true"></i>
+                        </span>
+                        <div class="me-auto lh-sm">
+                            <div class="fw-bold">@person.Title</div>
+                            <div class="text-muted small">@person.Subtitle</div>
+                        </div>
+                        @if (person.Row is not null)
+                        {
+                            <span class="badge rounded-pill bg-light text-@person.Accent border">@person.Role</span>
+                        }
+                    </div>
+                    <div class="card-body pt-0 px-3 pb-3">
+                        @if (person.Row is null)
+                        {
+                            <div class="text-muted text-center py-4">@person.Title not found for this case.</div>
+                        }
+                        else
+                        {
+                            <div class="row g-3">
+                                <div class="col-12 col-sm-5">
+                                    <div class="rounded-3 overflow-hidden bg-light d-flex align-items-center justify-content-center mx-auto"
+                                         style="height:170px;max-width:170px;">
+                                        @if (PhotoMissing(person))
+                                        {
+                                            <div class="text-center text-secondary">
+                                                <i class="fa fa-user fa-3x opacity-50" aria-hidden="true"></i>
+                                                <div class="small mt-2">Photo not available</div>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <img src="@PhotoUrl(person.Row)" alt="@person.Title photo"
+                                                 class="w-100 h-100" style="object-fit:cover;"
+                                                 @onerror="() => MarkPhotoMissing(person)" />
+                                        }
+                                    </div>
+                                </div>
+                                <div class="col-12 col-sm-7">
+                                    <div class="text-uppercase text-muted" style="font-size:.7rem;letter-spacing:.06em;">Name</div>
+                                    <div class="fw-bold fs-5 lh-sm mb-2">@Plain(person.Row.S("Name"))</div>
+
+                                    <div class="d-flex flex-wrap gap-1">
+                                        <span class="badge rounded-pill bg-light text-dark border fw-normal">UHID @Plain(person.Row.S("UHID"))</span>
+                                        <span class="badge rounded-pill bg-light text-dark border fw-normal">@Plain(person.Row.S("Gender"))</span>
+                                        <span class="badge rounded-pill bg-light text-dark border fw-normal">Age @Plain(person.Row.S("Age"))</span>
+                                    </div>
+
+                                    <div class="mt-3 small">
+                                        <div class="d-flex justify-content-between align-items-center gap-2 py-1 border-top">
+                                            <span class="text-muted">Transferred in Auth Device</span>
+                                            @if (person.Verified)
+                                            {
+                                                <span class="fw-semibold text-success">
+                                                    <i class="fa fa-check-circle me-1" aria-hidden="true"></i>Verification Successful !!
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="fw-semibold text-danger">
+                                                    <i class="fa fa-circle me-1" style="font-size:.5rem;vertical-align:middle;" aria-hidden="true"></i>Not Verified
+                                                </span>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            @if (!string.IsNullOrWhiteSpace(person.Result))
+                            {
+                                <div class="alert alert-@(person.Ok ? "success" : "danger") d-flex align-items-center gap-2 py-2 px-3 small mt-3 mb-0">
+                                    <i class="fa @(person.Ok ? "fa-check-circle" : "fa-exclamation-circle")" aria-hidden="true"></i>
+                                    <span>@person.Result</span>
+                                </div>
+                            }
+
+                            @if (!person.Verified)
+                            {
+                                <button type="button" class="btn btn-@person.Accent w-100 mt-3 d-flex align-items-center justify-content-center gap-2"
+                                        @onclick="() => VerifyPersonAsync(person)"
+                                        disabled="@person.Busy"
+                                        title="Wait for this person's fingerprint on the documents device.">
+                                    @if (person.Busy)
+                                    {
+                                        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                                    }
+                                    else
+                                    {
+                                        <i class="fa fa-hand-o-up" aria-hidden="true"></i>
+                                    }
+                                    Device Verification
+                                </button>
+                            }
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="card mt-3">
+        <div class="card-body">
+            <div class="row align-items-end no-print">
+                <div class="col-lg-8">
+                    <label class="form-label" for="chkFormType">Select Physical Documents Verification Form Type <span class="text-danger">*</span></label>
+                    <select id="chkFormType" class="form-select" @bind="_formName" @bind:after="OnFormChangedAsync">
+                        @foreach (var form in ChecklistForms.All)
+                        {
+                            <option value="@form.Name">@form.Title</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-lg-4">
+                    @if (_filledFormName.Length > 0)
+                    {
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="badge bg-success text-white">Form filled</span>
+                            <span class="small text-muted">@ChecklistForms.Find(_filledFormName).Title</span>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="table-responsive mt-3">
+                <table class="table table-bordered table-sm align-middle mb-0">
+                    <thead class="bg-light">
+                        <tr>
+                            <th>Check List</th>
+                            <th style="width:11rem;">Answer</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in Form.Items)
+                        {
+                            <tr>
+                                <td class="small chk-label">@item.Label</td>
+                                <td>
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <div class="form-check m-0">
+                                            <input class="form-check-input" type="radio" name="@item.Column"
+                                                   id="@(item.Column)_yes" checked="@(ValueOf(item.Column) == 1)"
+                                                   @onchange="() => SetValue(item.Column, 1)" />
+                                            <label class="form-check-label small" for="@(item.Column)_yes">Yes</label>
+                                        </div>
+                                        <div class="form-check m-0">
+                                            <input class="form-check-input" type="radio" name="@item.Column"
+                                                   id="@(item.Column)_no" checked="@(ValueOf(item.Column) == 0)"
+                                                   @onchange="() => SetValue(item.Column, 0)" />
+                                            <label class="form-check-label small" for="@(item.Column)_no">No</label>
+                                        </div>
+                                        @if (item.AllowNa)
+                                        {
+                                            <div class="form-check m-0">
+                                                <input class="form-check-input" type="radio" name="@item.Column"
+                                                       id="@(item.Column)_na" checked="@(ValueOf(item.Column) == 2)"
+                                                       @onchange="() => SetValue(item.Column, 2)" />
+                                                <label class="form-check-label small" for="@(item.Column)_na">N/A</label>
+                                            </div>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="row g-2 align-items-center mt-2 no-print">
+                <div class="col-lg-2">
+                    <button type="button" class="btn btn-success w-100" @onclick="() => SaveAsync(null)" disabled="@_saving">
+                        Save
+                    </button>
+                </div>
+                @if (_decisionVisible)
+                {
+                    <div class="col-lg-2">
+                        <button type="button" class="btn btn-primary w-100" @onclick='() => SaveAsync("Approved")' disabled="@_saving">
+                            Approve
+                        </button>
+                    </div>
+                    <div class="col-lg-2">
+                        <button type="button" class="btn btn-danger w-100" @onclick='() => SaveAsync("Rejected")' disabled="@_saving">
+                            Reject
+                        </button>
+                    </div>
+                }
+                <div class="col-lg-6">
+                    <input class="form-control" placeholder="Mention reason why Case has been rejected*" @bind="_reason" />
+                </div>
+                @if (_saving)
+                {
+                    <div class="col-lg-12 text-muted small">
+                        <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Saving...
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+else if (!_loading)
+{
+    <div class="card">
+        <div class="card-body text-center text-muted py-5">
+            Select a UHID and transplant, then press Search to load the check list.
+        </div>
+    </div>
+}
+
+@code {
+    private sealed class PersonState
+    {
+        public bool IsRecipient { get; init; }
+        public string Title { get; init; } = "";
+        public Row? Row { get; set; }
+        public bool Verified { get; set; }
+        public string Result { get; set; } = "";
+        public bool Ok { get; set; }
+        public bool Busy { get; set; }
+        public string PhotoKey => IsRecipient ? "Recipient" : "Donor";
+        public string Role => IsRecipient ? "Recipient" : "Donor";
+        public string Accent => IsRecipient ? "primary" : "success";
+        public string Icon => IsRecipient ? "fa-user" : "fa-heart";
+        public string Subtitle => IsRecipient ? "Receives the organ" : "Donates the organ";
+    }
+
+    private readonly PersonState _recipientPerson = new() { IsRecipient = true, Title = "Recipient Details" };
+    private readonly PersonState _donorPerson = new() { IsRecipient = false, Title = "Donor Details" };
+    private readonly HashSet<string> _missingPhotos = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _values = new(StringComparer.OrdinalIgnoreCase);
+
+    private List<Row> _caseOptions = new();
+    private bool _loadingOptions;
+    private string _caseId = "";
+    private List<Row> _transplants = new();
+    private int _donorId;
+    private string _formName = ChecklistForms.All[0].Name;
+    private string _filledFormName = "";
+    private string _reason = "";
+    private string _user = "system";
+    private bool _loading;
+    private bool _saving;
+    private bool _decisionVisible;
+    private string _pageMessage = "";
+    private string _pageMessageTone = "info";
+
+    private IEnumerable<PersonState> People => new[] { _recipientPerson, _donorPerson };
+    private bool HasCase => _recipientPerson.Row is not null || _donorPerson.Row is not null;
+    private ChecklistForm Form => ChecklistForms.Find(_formName);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        _user = state.User.Identity?.Name ?? "system";
+        await LoadCaseOptionsAsync();
+    }
+
+    private async Task LoadCaseOptionsAsync()
+    {
+        _loadingOptions = true;
+        try
+        {
+            _caseOptions = await Repo.ListOpenCasesAsync();
+        }
+        catch (Exception ex)
+        {
+            _caseOptions = new List<Row>();
+            Toasts.ShowError("Could not load the case list: " + ex.Message);
+        }
+        finally
+        {
+            _loadingOptions = false;
+        }
+    }
+
+    private async Task OnCaseSelectedAsync()
+    {
+        ResetPeople();
+        ResetForm();
+        ShowMessage("", "info");
+        _transplants = new List<Row>();
+        _donorId = 0;
+        if (_caseId.Length == 0) return;
+
+        try
+        {
+            _transplants = await Repo.GetAuthorisationTransplantsAsync(_caseId);
+            if (_transplants.Count > 0)
+                _donorId = _transplants[0].I("DonorId");
+        }
+        catch (Exception ex)
+        {
+            _transplants = new List<Row>();
+            _donorId = 0;
+            Toasts.ShowError("Could not load transplants: " + ex.Message);
+        }
+    }
+
+    private void OnTransplantChanged()
+    {
+        // Legacy ddlTransplant_SelectedIndexChanged only clears the details.
+        ResetPeople();
+        ResetForm();
+        ShowMessage("", "info");
+    }
+
+    private async Task LoadCaseAsync()
+    {
+        if (_caseId.Length == 0)
+        {
+            ShowMessage("Please Select Case ID", "danger");
+            return;
+        }
+        if (_donorId == 0)
+        {
+            ShowMessage("Please Select Transplant", "danger");
+            return;
+        }
+        if (_loading) return;
+
+        _loading = true;
+        ShowMessage("", "info");
+        ResetPeople();
+        ResetForm();
+        try
+        {
+            await LoadPeopleAsync();
+
+            var filled = await Repo.GetFilledChecklistFormAsync(_caseId, _donorId);
+            _filledFormName = filled?.S("FormName") ?? "";
+            if (_filledFormName.Length > 0)
+            {
+                _formName = _filledFormName;
+                _decisionVisible = true;
+                ShowMessage("A Form has already been filled for this Case ID", "danger");
+            }
+
+            await LoadFormValuesAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowMessage(System.Net.WebUtility.HtmlEncode("Could not load the case details: " + ex.Message), "danger");
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadPeopleAsync()
+    {
+        // Legacy FillVerificationForm search uses sp_GetRecipientDonorDetailsByCaseId (old procedure).
+        var sets = await Repo.GetCounsellingPeopleAsync(_caseId, _donorId);
+        _recipientPerson.Row = sets.Count > 0 ? sets[0].FirstOrDefault() : null;
+        _donorPerson.Row = sets.Count > 1 ? sets[1].FirstOrDefault() : null;
+
+        if (_recipientPerson.Row is null && _donorPerson.Row is null)
+            ShowMessage("Recipient and donor details were not found for this case and transplant.", "danger");
+
+        foreach (var person in People)
+        {
+            if (person.Row is null) continue;
+            var uhid = Plain(person.Row.S("UHID")).Trim();
+            if (uhid.Length == 0) continue;
+            try
+            {
+                person.Verified = await Repo.IsDocStageVerifiedAsync(_caseId, uhid);
+            }
+            catch
+            {
+                // The verification badge is informative; the check list still loads.
+            }
+        }
+    }
+
+    private async Task OnFormChangedAsync()
+    {
+        // Legacy cmbVerificationFormType_SelectedIndexChanged hides Approve and Reject.
+        _decisionVisible = _filledFormName.Length > 0 && string.Equals(_formName, _filledFormName, StringComparison.OrdinalIgnoreCase);
+        await LoadFormValuesAsync();
+    }
+
+    private async Task LoadFormValuesAsync()
+    {
+        _values.Clear();
+        foreach (var item in Form.Items) _values[item.Column] = -1;
+
+        try
+        {
+            var row = await Repo.GetChecklistFormDataAsync(_caseId, _formName, _donorId);
+            if (row is null) return;
+
+            foreach (var item in Form.Items)
+            {
+                if (row.ContainsKey(item.Column))
+                {
+                    var raw = Convert.ToString(row[item.Column]);
+                    _values[item.Column] = int.TryParse(raw, out var value) ? value : -1;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not read the saved check list: " + ex.Message);
+        }
+    }
+
+    private async Task VerifyPersonAsync(PersonState person)
+    {
+        if (person.Row is null || person.Busy) return;
+
+        var fingerId = Plain(person.Row.S("FingerId")).Trim();
+        if (fingerId.Length == 0)
+        {
+            Toasts.ShowError("This person has no Face ID.");
+            return;
+        }
+
+        var type = person.Role;
+        person.Busy = true;
+        person.Ok = false;
+        person.Result = $"Waiting for {type.ToLowerInvariant()} fingerprint on the documents device...";
+        try
+        {
+            var since = (await Repo.GetDatabaseDateTimeAsync() ?? DateTime.Now).ToString("yyyy-MM-dd HH:mm:ss");
+            var deadline = DateTime.UtcNow.AddSeconds(60);
+            var outcome = 2;
+            while (DateTime.UtcNow < deadline)
+            {
+                outcome = await Repo.CheckDocFingerPunchAsync(fingerId, since);
+                if (outcome == 0 || outcome == 1) break;
+                await InvokeAsync(StateHasChanged);
+                await Task.Delay(TimeSpan.FromSeconds(2));
+            }
+
+            if (outcome == 1)
+            {
+                await Repo.InsertDocAuthorisationDetailsAsync(_caseId, type, person.IsRecipient ? 0 : _donorId, _user, ClientIp());
+                SetResult(person, $"{type} Verification Successful", true);
+                Toasts.ShowSuccess($"{type} verification successful.");
+                await OnCaseSelectedAsync();
+                await LoadCaseAsync();
+            }
+            else if (outcome == 0)
+            {
+                SetResult(person, $"{type} Verification Failed", false);
+                Toasts.ShowError($"{type} verification failed.");
+            }
+            else
+            {
+                SetResult(person, $"{type} Verification Failed", false);
+                ShowMessage("Timeout Expired, please try again", "danger");
+                Toasts.ShowWarning("No fingerprint punch was received from the documents device.");
+            }
+        }
+        catch (Exception ex)
+        {
+            SetResult(person, "Verification could not be completed. Check the device connection and try again.", false);
+            Toasts.ShowError("Device verification failed: " + ex.Message);
+        }
+        finally
+        {
+            person.Busy = false;
+        }
+    }
+
+    private async Task SaveAsync(string? decision)
+    {
+        if (_caseId.Length == 0)
+        {
+            ShowMessage("Please Select Case ID", "danger");
+            return;
+        }
+        if (_donorId == 0)
+        {
+            ShowMessage("Please Select Transplant", "danger");
+            return;
+        }
+        if (_saving) return;
+
+        _saving = true;
+        try
+        {
+            var donorUhid = _donorPerson.Row is null ? "" : Plain(_donorPerson.Row.S("UHID")).Trim();
+            await Repo.SaveChecklistFormAsync(Form, _values, _caseId, donorUhid, _donorId, _reason, _user);
+
+            if (decision is null)
+            {
+                ShowMessage("Details Saved Successfully", "success");
+            }
+            else
+            {
+                var statusMessage = await Repo.SetChecklistFormStatusAsync(_caseId, _donorId, decision);
+
+                var subject = $"Case ID- {_caseId} Check List";
+                var rows = await Repo.GetAuthorisationMailRowsAsync(_caseId, _donorId);
+                var sent = await Repo.TrySendAuthorisationMailAsync(subject, BuildMailBody(decision, rows), _caseId);
+
+                ShowMessage("Details Saved Successfully" + statusMessage
+                    + (sent ? "" : "<br><small>Mail is not configured, so no email was sent.</small>"), "success");
+            }
+
+            _filledFormName = _formName;
+            // Legacy calls ShowApproveRejectButton() after every save.
+            _decisionVisible = true;
+            await LoadFormValuesAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowMessage("Some error occured while saving details, please try again", "danger");
+            Toasts.ShowError("Could not save the check list: " + ex.Message);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task PrintAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("print");
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("The print dialog could not be opened: " + ex.Message);
+        }
+    }
+
+    private Task ClearAsync()
+    {
+        _caseId = "";
+        _donorId = 0;
+        _transplants = new List<Row>();
+        _reason = "";
+        ShowMessage("", "info");
+        ResetPeople();
+        ResetForm();
+        return Task.CompletedTask;
+    }
+
+    private void ResetPeople()
+    {
+        foreach (var person in People)
+        {
+            person.Row = null;
+            person.Verified = false;
+            person.Result = "";
+            person.Ok = false;
+            person.Busy = false;
+        }
+        _missingPhotos.Clear();
+    }
+
+    private void ResetForm()
+    {
+        _values.Clear();
+        _filledFormName = "";
+        _formName = ChecklistForms.All[0].Name;
+        _decisionVisible = false;
+        foreach (var item in Form.Items) _values[item.Column] = -1;
+    }
+
+    private int ValueOf(string column) => _values.TryGetValue(column, out var value) ? value : -1;
+
+    private void SetValue(string column, int value) => _values[column] = value;
+
+    private void ShowMessage(string message, string tone)
+    {
+        _pageMessage = message;
+        _pageMessageTone = tone;
+    }
+
+    private static void SetResult(PersonState person, string text, bool ok)
+    {
+        person.Result = text;
+        person.Ok = ok;
+    }
+
+    private static string CaseOptionText(Row row)
+    {
+        var uhid = row.S("UhidNo").Trim();
+        return uhid.Length > 0 ? uhid : "Case " + row.S("CaseId");
+    }
+
+    private bool PhotoMissing(PersonState person)
+        => person.Row is null
+           || Plain(person.Row.S("FingerId")).Trim().Length == 0
+           || _missingPhotos.Contains(person.PhotoKey);
+
+    private void MarkPhotoMissing(PersonState person) => _missingPhotos.Add(person.PhotoKey);
+
+    private static string PhotoUrl(Row row)
+        => "/api/pre-registration/photo/" + Uri.EscapeDataString(Plain(row.S("FingerId")).Trim());
+
+    private string ClientIp()
+        => HttpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+    private static string Plain(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return "";
+        var text = Regex.Replace(html, "<[^>]+>", " ");
+        return Regex.Replace(text, @"\s+", " ").Trim();
+    }
+
+    private static string BuildMailBody(string decision, List<Row> rows)
+    {
+        var body = new StringBuilder();
+        body.Append("<html><body>Dear Sir/Madam,<br><br>Check List of following ID has been completed  and ")
+            .Append(System.Net.WebUtility.HtmlEncode(decision))
+            .Append("<br><br><table border='1' width='100%'>")
+            .Append("<tr style='font-weight:bold; background-color:#ccc'><td>#</td><td>Patient Type</td><td>UHID</td><td>Name</td><td>Gender</td><td>Age</td></tr>");
+        foreach (var row in rows)
+        {
+            body.Append("<tr><td>").Append(System.Net.WebUtility.HtmlEncode(row.S("SrNo")))
+                .Append("</td><td>").Append(System.Net.WebUtility.HtmlEncode(row.S("PatientType")))
+                .Append("</td><td>").Append(System.Net.WebUtility.HtmlEncode(row.S("UHID")))
+                .Append("</td><td>").Append(System.Net.WebUtility.HtmlEncode(row.S("Name")))
+                .Append("</td><td>").Append(System.Net.WebUtility.HtmlEncode(row.S("Gender")))
+                .Append("</td><td>").Append(System.Net.WebUtility.HtmlEncode(row.S("Age")))
+                .Append("</td></tr>");
+        }
+        body.Append("</table><br>Thanks and Regards<br>Organ Transplant Patient Tracker System<br>Apollo Hospital</body></html>");
+        return body.ToString();
+    }
+}

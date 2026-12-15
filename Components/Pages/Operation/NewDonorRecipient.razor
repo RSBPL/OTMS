@@ -1,0 +1,1762 @@
+@page "/operation/new-donor-recipient"
+@page "/operation/registration"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using System.Globalization
+@inject OtmsRepository Repo
+@inject AuthenticationStateProvider AuthProvider
+@inject IJSRuntime JS
+@inject ToastService Toasts
+
+<PageTitle>Registration - OTMS</PageTitle>
+
+<div class="ndr-page">
+    <div class="ndr-legacy-breadcrumb"><i class="bi bi-people-fill"></i><span>Operation</span><i class="bi bi-chevron-right"></i><strong>Registration</strong></div>
+
+    @* <fieldset class="ndr-old-fieldset ndr-search-fieldset"> *@
+    @* <legend>Search</legend> *@
+    <div class="ndr-toolbar">
+        <div class="ndr-search-label"><i class="bi bi-search"></i><span>Search</span></div>
+        <div class="ndr-search-control">
+            <select id="ndr-case" class="form-select ndr-select2 ndr-case-select" @bind="_caseSearch">
+                <option value="">Select existing UHID</option>@foreach (var c in _caseOptions){
+                <option value="@c.S("CaseId")">@c.S("UhidNo") - @c.S("Name")</option>
+            }
+        </select><button class="btn btn-primary" type="button" @onclick="LoadCaseAsync" disabled="@_busy"><i class="bi bi-search me-1"></i>Search</button>
+    </div>
+    <span class="ndr-toolbar-hint"><i class="bi bi-pencil-square me-1"></i>@(_editingCaseId is null ? "New registration" : $"Editing case {_editingCaseId}")</span>
+    <div class="ndr-toolbar-actions"><button class="btn btn-success" type="button" @onclick="SaveAsync" disabled="@_busy"><i class="bi bi-save me-1"></i>@(_busy ? "Saving..." : _editingCaseId is null ? "Save" : "Update")</button><button class="btn btn-outline-secondary" type="button" @onclick="ClearForm" disabled="@_busy"><i class="bi bi-eraser me-1"></i>Clear</button></div>
+</div>
+@* </fieldset> *@
+
+<fieldset class="ndr-old-fieldset ndr-common-fields" aria-label="Registration case details">
+    <div class="row align-items-end">
+        <div class="col-lg-3 col-md-6">
+            <label class="form-label">Unit <b>*</b></label><select id="ndr-unit" class="form-select ndr-select2" @bind="_r.UnitCode">
+            <option value="">Select unit</option>@foreach(var u in _units){
+            <option value="@u.S("Code")">@u.S("Name")</option>
+        }
+    </select>
+</div>
+<div class="col-lg-3 col-md-6">
+    <label class="form-label">Consultant Name <b>*</b></label><select id="ndr-consultant" class="form-select ndr-select2" @bind="_r.Consultant">
+    <option value="">Select consultant</option>@foreach(var d in _consultants){
+    <option value="@d.S("Id")">@d.S("Name")</option>
+}
+</select>
+</div>
+<div class="col-lg-3 col-md-6">
+    <label class="form-label">Surgeon / Physician Name <b>*</b></label><select id="ndr-physician" class="form-select ndr-select2" @bind="_r.Physician">
+    <option value="">Select surgeon / physician</option>@foreach(var d in _physicians){
+    <option value="@d.S("Id")">@d.S("Name")</option>
+}
+</select>
+</div>
+<div class="col-lg-3 col-md-6"><label class="form-label">Remarks</label><textarea class="form-control" rows="1" @bind="_r.Remarks" placeholder="Registration remarks" style="height: 39px;"></textarea></div>
+</div>
+</fieldset>
+
+<div class="ndr-tabs" role="tablist" aria-label="Registration details">
+    <button type="button" class="@TabClass("recipient")" @onclick='() => SetTab("recipient")'><i class="bi bi-person-heart me-2"></i>Recipient's Detail</button>
+    <button type="button" class="@TabClass("donor")" @onclick='() => SetTab("donor")'><i class="bi bi-people me-2"></i>Donor's Detail <span class="ndr-tab-count">@_donors.Count</span></button>
+    <button type="button" class="@TabClass("kin")" @onclick='() => SetTab("kin")'><i class="bi bi-person-lines-fill me-2"></i>Next of Kin's Detail <span class="ndr-tab-count">@_kin.Count</span></button>
+</div>
+
+@* <div class="ndr-tab-panel"> *@
+@if (_activeTab == "recipient")
+{
+    <div class="ndr-card">
+        <div class="ndr-card-body">
+            <div class="row align-items-end ">
+                <div class="col-lg-5">
+                    <label class="form-label">Recipient UHID <b>*</b></label><div class="input-group">
+                    <input id="ndr-ruhid" class="form-control" @bind="_r.Uhid" @bind:event="oninput" list="ndr-uhids" placeholder="Enter or select patient UHID" disabled="@(_editingCaseId is not null)" /><datalist id="ndr-uhids">
+                    @foreach (var s in _uhidHints)
+                    {
+                        <option value="@s.S("UhidNo")">@s.S("Name")</option>
+                    }
+                </datalist><button class="btn btn-outline-primary" type="button" @onclick="LookupRecipientAsync" disabled="@(_busy || _editingCaseId is not null)"><i class="bi bi-search me-1"></i>Find patient</button>
+            </div>
+        </div>
+        @*                 <div class="col-lg-7"><div class="ndr-hint"><i class="bi bi-database-check"></i> Patient lookup uses <strong>OTMS_Blazor.dbo.TBLPATIENT</strong>.</div></div>
+ *@
+    </div>
+    <div class="row ">
+        <div class="col-md-3"><label class="form-label">Full name <b>*</b></label><input id="ndr-rname" class="form-control" @bind="_r.Name" /></div>
+        <div class="col-md-3"><label class="form-label">Guardian name <b>*</b></label><input id="ndr-father" class="form-control" @bind="_r.FatherName" /></div>
+        <div class="col-md-3"><label class="form-label">Guardian relation</label><select class="form-select ndr-select2" @bind="_r.Guardian"><option value="Father's">Father</option><option value="Mother's">Mother</option><option value="Husband's">Husband</option><option value="Wife's">Wife</option></select></div>
+        <div class="col-md-3"><label class="form-label">Gender <b>*</b></label><select id="ndr-gender" class="form-select ndr-select2" @bind="_r.Gender"><option value="">Select gender</option><option>MALE</option><option>FEMALE</option><option>OTHER</option></select></div>
+        <div class="col-md-3"><label class="form-label">Date of birth <b>*</b></label><DatePicker InputId="ndr-dob" @bind-Value="_r.Dob" /></div>
+        <div class="col-md-3">
+            <label class="form-label">Blood group <b>*</b></label><select id="ndr-blood" class="form-select ndr-select2" @bind="_r.BloodGroup">
+            <option value="">Select blood group</option>@foreach(var b in BloodGroups){
+            <option>@b</option>
+        }
+    </select>
+</div>
+<div class="col-md-3"><label class="form-label">Mobile number <b>*</b></label><input id="ndr-mobile" class="form-control" @bind="_r.MobileNo" /></div>
+<div class="col-md-3"><label class="form-label">Relationship with donor <b>*</b></label><input id="ndr-rel" class="form-control" @bind="_r.RelationshipWithDonor" placeholder="e.g. Brother, Father" /></div>
+<div class="col-md-3">
+    <label class="form-label">Selected body parts <b>*</b></label><select id="ndr-bodyparts" class="form-select ndr-select2" multiple size="4" @onchange="OnBodyPartsChanged" disabled="@(_editingCaseId is not null)">
+    @foreach (var b in _bodyParts)
+    {
+        <option value="@b.I("BodyPartId")" selected="@_selectedBodyPartIds.Contains(b.I("BodyPartId"))">@b.S("BodyPart")</option>
+    }
+    @*     </select><small class="text-muted">Select all body parts that will be allocated to donors.</small>
+ *@
+</div>
+<div class="col-md-3"><label class="form-label">Email</label><input id="ndr-email" class="form-control" type="email" @bind="_r.Email" /></div>
+<div class="col-md-3"><label class="form-label">Nationality</label><input class="form-control" @bind="_r.Nationality" /></div>
+<div class="col-md-3"><label class="form-label">State</label><input class="form-control" @bind="_r.State" /></div>
+<div class="col-md-3"><label class="form-label">Pincode</label><input class="form-control" @bind="_r.Pincode" /></div>
+<div class="col-md-3"><label class="form-label">Residential phone</label><input class="form-control" @bind="_r.ResidentialPhone" /></div>
+<div class="col-md-3"><label class="form-label">Aadhaar number</label><input class="form-control" @bind="_r.Aadhaar" /></div>
+<div class="col-md-3"><label class="form-label">PAN</label><input class="form-control" @bind="_r.Pan" /></div>
+<div class="col-md-3"><label class="form-label">Passport</label><input class="form-control" @bind="_r.Passport" /></div>
+<div class="col-md-3"><label class="form-label">Driving licence</label><input class="form-control" @bind="_r.DrivingLicence" /></div>
+<div class="col-md-3"><label class="form-label">Election card</label><input class="form-control" @bind="_r.ElectionCard" /></div>
+<div class="col-md-3"><label class="form-label">Company</label><input class="form-control" @bind="_r.Company" /></div>
+<div class="col-md-3"><label class="form-label">Designation</label><input class="form-control" @bind="_r.Designation" /></div>
+<div class="col-md-3"><label class="form-label">Correspondence address</label><input class="form-control" @bind="_r.CorrespondenceAddress" /></div>
+<div class="col-md-2"><label class="form-label">country</label><input class="form-control" @bind="_r.CorrespondenceCountry" /></div>
+<div class="col-md-2"><label class="form-label">state</label><input class="form-control" @bind="_r.CorrespondenceState" /></div>
+<div class="col-md-2"><label class="form-label">pincode</label><input class="form-control" @bind="_r.CorrespondencePincode" /></div>
+
+
+<div class="col-md-3"><label class="form-label">Permanent address <b>*</b></label><textarea id="ndr-address" class="form-control" rows="1" @bind="_r.Address"></textarea></div>
+    
+<div class="col-12" hidden="hidden"><div class="ndr-subform-title">Last three years income details</div></div>
+<div class="col-md-2" hidden="hidden"><label class="form-label">Year (i)</label><input class="form-control" @bind="_r.FirstYear" /></div>
+<div class="col-md-2" hidden="hidden"><label class="form-label">Income</label><input class="form-control" @bind="_r.IncomeFirstYear" /></div>
+<div class="col-md-2" hidden="hidden"><label class="form-label">Year (ii)</label><input class="form-control" @bind="_r.SecondYear" /></div>
+<div class="col-md-2" hidden="hidden"><label class="form-label">Income</label><input class="form-control" @bind="_r.IncomeSecondYear" /></div>
+<div class="col-md-2" hidden="hidden"><label class="form-label">Year (iii)</label><input class="form-control" @bind="_r.ThirdYear" /></div>
+<div class="col-md-2" hidden="hidden"><label class="form-label">Income</label><input class="form-control" @bind="_r.IncomeThirdYear" /></div>
+<div class="col-md-3"><label class="form-label">Language known</label><input class="form-control" @bind="_r.LanguageKnown" /></div>
+<div class="col-md-3" hidden="hidden"><label class="form-label">Suffering from Disease / Disorder</label><input class="form-control" @bind="_r.Disease" /></div>
+<div class="col-md-4 mt-4"><label class="form-check"><input class="form-check-input" type="checkbox" @bind="_kinAvailable" disabled="@(_editingCaseId is not null)" /><span class="form-check-label">Next of kin physically available?</span></label></div>
+@if (!_kinAvailable)
+{
+    <div class="col-12"><label class="form-label">Reason next of kin is unavailable <b>*</b></label><textarea id="ndr-kinreason" class="form-control" rows="2" @bind="_r.KinReason"></textarea></div>
+}
+</div>
+</div>
+</div>
+    }
+
+    @if (_activeTab == "donor")
+{
+    <div class="ndr-card">
+        @if (_editingCaseId is not null)
+        {
+            <div class="ndr-readonly-note"><i class="bi bi-info-circle me-1"></i>Donors linked to this case.</div>
+            @if (_existingDonors.Count == 0)
+            {
+                <div class="text-muted py-3">No donor records are linked to this case.</div>
+            }
+            else
+            {
+                <div class="table-responsive ndr-table-wrap">
+                    <table class="table align-middle ndr-data-table">
+                        <thead><tr><th>#</th><th>UHID</th><th>Name</th><th>Gender</th><th>Date of birth</th><th>Blood group</th><th>Body part</th><th>Relationship</th><th>Mobile</th><th>Email</th><th>Aadhaar</th><th>Status</th></tr></thead>
+                        <tbody>
+                            @for (var i = 0; i < _existingDonors.Count; i++)
+                            {
+                                var d = _existingDonors[i];
+                                <tr>
+                                    <td>@(i + 1)</td>
+                                    <td>@d.S("UHID")</td>
+                                    <td class="fw-semibold">@d.S("Name")</td>
+                                    <td>@d.S("Gender")</td>
+                                    <td>@FormatDob(d.D("DateOfBirth"))</td>
+                                    <td>@d.S("BloodGroup")</td>
+                                    <td><span class="ndr-tag">@d.S("BodyPart")</span></td>
+                                    <td>@d.S("Relationship")</td>
+                                    <td>@d.S("MobileNo")</td>
+                                    <td>@d.S("EmailId")</td>
+                                    <td>@d.S("AdharNo")</td>
+                                    <td>@(d.S("Status") == "True" ? "Active" : "Inactive")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+        else
+        {
+            @if (_donors.Count > 0)
+            {
+                <div class="table-responsive ndr-table-wrap mb-3">
+                    <table class="table align-middle ndr-data-table">
+                        <thead><tr><th>#</th><th>UHID</th><th>Name</th><th>Gender</th><th>Date of birth</th><th>Blood group</th><th>Body part</th><th>Relationship</th><th>Mobile</th><th>Email</th><th>Aadhaar</th><th></th></tr></thead>
+                        <tbody>
+                            @for (var i = 0; i < _donors.Count; i++)
+                            {
+                                var d = _donors[i];
+                                <tr>
+                                    <td>@(i + 1)</td>
+                                    <td>@d.Uhid</td>
+                                    <td class="fw-semibold">@d.Name</td>
+                                    <td>@d.Gender</td>
+                                    <td>@FormatDob(d.DateOfBirth)</td>
+                                    <td>@d.BloodGroup</td>
+                                    <td><span class="ndr-tag">@d.BodyPart</span></td>
+                                    <td>@d.Relationship</td>
+                                    <td>@d.MobileNo</td>
+                                    <td>@d.Email</td>
+                                    <td>@d.Aadhaar</td>
+                                    <td class="text-end"><button class="btn btn-icon btn-icon-delete" type="button" title="Remove donor" aria-label="Remove donor" @onclick="() => RemoveDonor(d)"><i class="bi bi-trash" aria-hidden="true"></i></button></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            @if (_availableDonorParts.Count == 0 && _donors.Count == 0)
+            {
+@*                 <div class="ndr-readonly-note"><i class="bi bi-info-circle me-1"></i>Choose the body parts on <strong>Recipient's Detail</strong> first, then add one donor for each selected part.</div>
+ *@            }
+            <div class="ndr-donor-toolbar">
+                <div class="ndr-donor-uhid">
+                    <label class="form-label">Donor UHID <b>*</b></label>
+                    <div class="input-group">
+                        <input id="ndr-duhid" class="form-control" @bind="_d.Uhid" @bind:event="oninput" placeholder="Enter donor UHID" />
+                        <button class="btn btn-primary" type="button" @onclick="LookupDonorAsync"><i class="bi bi-search me-1"></i>Search</button>
+                    </div>
+                </div>
+                <label class="ndr-switch">
+                    <input type="checkbox" @bind="_d.SearchByMobile" />
+                    <span class="ndr-switch-track"><span class="ndr-switch-thumb"></span></span>
+                    <span class="ndr-switch-text">Search mobile number</span>
+                </label>
+                <div class="ndr-donor-actions">
+                    <button class="btn btn-success" type="button" @onclick="AddDonor"><i class="bi bi-plus-lg me-1"></i>Add</button>
+                    <button class="btn btn-light ndr-collapse-btn" type="button" title="Collapse Up/Down" @onclick="() => _donorDetailsOpen = !_donorDetailsOpen">
+                        <i class="bi @(_donorDetailsOpen ? "bi-chevron-double-up" : "bi-chevron-double-down")" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+            @if (_donorDetailsOpen)
+            {
+                @* <div class="ndr-subcard mt-2"> *@
+                    <div class="row ">
+                        <div class="col-md-3"><label class="form-label">Name <b>*</b></label><input id="ndr-dname" class="form-control" @bind="_d.Name" /></div>
+                        <div class="col-md-3"><label class="form-label">Guardian relation</label><select class="form-select ndr-select2" @bind="_d.Guardian"><option value="Father's">Father</option><option value="Mother's">Mother</option><option value="Husband's">Husband</option><option value="Wife's">Wife</option></select></div>
+                        <div class="col-md-3"><label class="form-label">Father / mother / husband name <b>*</b></label><input id="ndr-dfather" class="form-control" @bind="_d.FatherName" /></div>
+                        <div class="col-md-3"><label class="form-label">Gender <b>*</b></label><select id="ndr-dgender" class="form-select ndr-select2" @bind="_d.Gender"><option value="">Select gender</option><option>MALE</option><option>FEMALE</option><option>OTHER</option></select></div>
+                        <div class="col-md-3"><label class="form-label">Date of birth <b>*</b></label><DatePicker InputId="ndr-ddod" @bind-Value="_d.Dob" /></div>
+                        <div class="col-md-3"><label class="form-label">Blood group <b>*</b></label><select id="ndr-dblood" class="form-select ndr-select2" @bind="_d.BloodGroup"><option value="">Select blood group</option>@foreach (var b in BloodGroups){
+                            <option>@b</option>
+                        }
+                    </select></div>
+                <div class="col-md-3"><label class="form-label">Mobile no. <b>*</b></label><input id="ndr-dmobile" class="form-control" @bind="_d.MobileNo" /></div>
+                <div class="col-md-3"><label class="form-label">Residential phone no.</label><input class="form-control" @bind="_d.ResidentialPhone" /></div>
+                <div class="col-md-3"><label class="form-label">Email ID</label><input id="ndr-demail" class="form-control" type="email" @bind="_d.Email" /></div>
+                <div class="col-md-3"><label class="form-label">Aadhaar number</label><input class="form-control" @bind="_d.Aadhaar" /></div>
+                <div class="col-md-2"><label class="form-label">PAN no.</label><input class="form-control" @bind="_d.Pan" /></div>
+                <div class="col-md-2"><label class="form-label">Driving licence no.</label><input class="form-control" @bind="_d.DrivingLicence" /></div>
+                <div class="col-md-2"><label class="form-label">Election card no.</label><input class="form-control" @bind="_d.ElectionCard" /></div>
+                <div class="col-md-2"><label class="form-label">Passport no.</label><input class="form-control" @bind="_d.Passport" /></div>
+                <div class="col-md-2"><label class="form-label">Relationship with recipient </label><input id="ndr-drel" class="form-control" @bind="_d.Relationship" /></div>
+                <div class="col-md-2"><label class="form-label">Body part <b>*</b></label><select id="ndr-dpart" class="form-select ndr-select2" @bind="_d.BodyPartId"><option value="0">Select body part</option>@foreach (var b in _availableDonorParts){
+                    <option value="@b.I("BodyPartId")">@b.S("BodyPart")</option>
+                }
+            </select></div>
+        <div class="col-md-2"><label class="form-label">Reason to donate</label><input class="form-control" @bind="_d.ReasonToDonate" /></div>
+        <div class="col-md-2"><label class="form-label">Permanent address <b>*</b></label><input id="ndr-daddress" class="form-control" @bind="_d.Address" /></div>
+        <div class="col-md-2"><label class="form-label">Country</label><input class="form-control" @bind="_d.Nationality" /></div>
+        <div class="col-md-2"><label class="form-label">State</label><input class="form-control" @bind="_d.State" /></div>
+        <div class="col-md-2"><label class="form-label">Pincode</label><input class="form-control" @bind="_d.Pincode" /></div>
+        <div class="col-md-2"><label class="form-label">Correspondence address</label><input class="form-control" @bind="_d.CorrespondenceAddress" /></div>
+        <div class="col-md-2"><label class="form-label">Country</label><input class="form-control" @bind="_d.CorrespondenceCountry" /></div>
+        <div class="col-md-2"><label class="form-label">State</label><input class="form-control" @bind="_d.CorrespondenceState" /></div>
+        <div class="col-md-2"><label class="form-label">Pincode</label><input class="form-control" @bind="_d.CorrespondencePincode" /></div>
+        <div class="col-md-3"><label class="form-label">Language known</label><input class="form-control" @bind="_d.LanguageKnown" /></div>
+        <div class="col-md-8 d-flex align-items-end"><label class="form-check mb-2"><input class="form-check-input" type="checkbox" checked="@_d.SameAddress" @onchange="OnDonorSameAddressChanged" /><span class="form-check-label">Correspondence same as permanent address</span></label></div>
+        <div class="col-12" hidden="hidden"><div class="ndr-subform-title">Last three years income detail</div></div>
+        <div class="col-md-4 " hidden="hidden"><label class="form-label">Company / organisation</label><input class="form-control" @bind="_d.Company" /></div>
+        <div class="col-md-4" hidden="hidden"><label class="form-label">Designation</label><input class="form-control" @bind="_d.Designation" /></div>
+        <div class="col-md-4" hidden="hidden"></div>
+        <div class="col-md-2" hidden="hidden"><label class="form-label">Year (i)</label><input class="form-control" @bind="_d.FirstYear" /></div>
+        <div class="col-md-2" hidden="hidden"><label class="form-label">Income</label><input class="form-control" @bind="_d.IncomeFirstYear" /></div>
+        <div class="col-md-2" hidden="hidden"><label class="form-label">Year (ii)</label><input class="form-control" @bind="_d.SecondYear" /></div>
+        <div class="col-md-2" hidden="hidden"><label class="form-label">Income</label><input class="form-control" @bind="_d.IncomeSecondYear" /></div>
+        <div class="col-md-2" hidden="hidden"><label class="form-label">Year (iii)</label><input class="form-control" @bind="_d.ThirdYear" /></div>
+        <div class="col-md-2" hidden="hidden"><label class="form-label">Income</label><input class="form-control" @bind="_d.IncomeThirdYear" /></div>
+    </div>
+@* </div>
+ *@            }
+        }
+</div>
+}
+
+    @if (_activeTab == "kin")
+{
+    <div class="ndr-card mt-1">
+        <div class="ndr-card-body">
+            @if (_editingCaseId is not null)
+            {
+                <div class="ndr-readonly-note"><i class="bi bi-info-circle me-1"></i>Next-of-kin records linked to this case.</div>
+                @if (_existingKin.Count == 0)
+                {
+                    <div class="text-muted py-3">No next-of-kin records are linked to this case.</div>
+                }
+                else
+                {
+                    <div class="table-responsive ndr-table-wrap">
+                        <table class="table align-middle ndr-data-table">
+                            <thead><tr><th>#</th><th>UHID</th><th>Name</th><th>Relationship</th><th>Aadhaar</th><th>Mobile</th><th>Residential phone</th><th>Election card</th><th>PAN</th><th>Driving licence</th><th>Passport</th><th>Email</th><th>Address</th><th>Nationality</th><th>State</th><th>Pincode</th></tr></thead>
+                            <tbody>
+                                @for (var i = 0; i < _existingKin.Count; i++)
+                                {
+                                    var k = _existingKin[i];
+                                    <tr>
+                                        <td>@(i + 1)</td>
+                                        <td>@k.S("UHID")</td>
+                                        <td class="fw-semibold">@k.S("Name")</td>
+                                        <td>@k.S("Relationship")</td>
+                                        <td>@k.S("AdharNo")</td>
+                                        <td>@k.S("MobileNo")</td>
+                                        <td>@k.S("ResidentialPhoneNo")</td>
+                                        <td>@k.S("ElectionCarNo")</td>
+                                        <td>@k.S("PanNo")</td>
+                                        <td>@k.S("DrivingLicienceNo")</td>
+                                        <td>@k.S("PassportNo")</td>
+                                        <td>@k.S("EmailId")</td>
+                                        <td>@k.S("Address")</td>
+                                        <td>@k.S("Nationality")</td>
+                                        <td>@k.S("State")</td>
+                                        <td>@k.S("Pincode")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+            else
+            {
+                @if (_kin.Count > 0)
+                {
+                    <div class="table-responsive ndr-table-wrap mb-3">
+                        <table class="table align-middle ndr-data-table">
+                            <thead><tr><th>#</th><th>UHID</th><th>Name</th><th>Relationship</th><th>Aadhaar</th><th>Mobile</th><th>Residential phone</th><th>Election card</th><th>PAN</th><th>Driving licence</th><th>Passport</th><th>Email</th><th>Address</th><th>Nationality</th><th>State</th><th>Pincode</th><th></th></tr></thead>
+                            <tbody>
+                                @for (var i = 0; i < _kin.Count; i++)
+                                {
+                                    var k = _kin[i];
+                                    <tr>
+                                        <td>@(i + 1)</td>
+                                        <td>@k.Uhid</td>
+                                        <td class="fw-semibold">@k.Name</td>
+                                        <td>@k.Relationship</td>
+                                        <td>@k.Aadhaar</td>
+                                        <td>@k.MobileNo</td>
+                                        <td>@k.ResidentialPhone</td>
+                                        <td>@k.ElectionCard</td>
+                                        <td>@k.Pan</td>
+                                        <td>@k.DrivingLicence</td>
+                                        <td>@k.Passport</td>
+                                        <td>@k.Email</td>
+                                        <td>@k.Address</td>
+                                        <td>@k.Nationality</td>
+                                        <td>@k.State</td>
+                                        <td>@k.Pincode</td>
+                                        <td class="text-end"><button class="btn btn-icon btn-icon-delete" type="button" title="Remove next of kin" aria-label="Remove next of kin" @onclick="() => RemoveKin(k)"><i class="bi bi-trash" aria-hidden="true"></i></button></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+                <div class="ndr-kin-head">
+                    <span class="ndr-subform-title">Add next of kin</span>
+                    <button class="btn btn-light ndr-collapse-btn" type="button" title="Collapse Up/Down" @onclick="() => _kinDetailsOpen = !_kinDetailsOpen">
+                        <i class="bi @(_kinDetailsOpen ? "bi-chevron-double-up" : "bi-chevron-double-down")" aria-hidden="true"></i>
+                    </button>
+                </div>
+                @if (_kinDetailsOpen)
+                {
+                    <div class="ndr-subcard">
+                        <div class="row ">
+                            <div class="col-md-3"><label class="form-label">UHID</label><input class="form-control" @bind="_k.Uhid" /></div>
+                            <div class="col-md-3"><label class="form-label">Name <b>*</b></label><input id="ndr-kname" class="form-control" @bind="_k.Name" /></div>
+                            <div class="col-md-3"><label class="form-label">Relationship <b>*</b></label><input id="ndr-krel" class="form-control" @bind="_k.Relationship" /></div>
+                            <div class="col-md-3"><label class="form-label">Aadhaar number</label><input class="form-control" @bind="_k.Aadhaar" /></div>
+                            <div class="col-md-3"><label class="form-label">Mobile no. <b>*</b></label><input id="ndr-kmobile" class="form-control" @bind="_k.MobileNo" /></div>
+                            <div class="col-md-3"><label class="form-label">Residential phone no.</label><input class="form-control" @bind="_k.ResidentialPhone" /></div>
+                            <div class="col-md-3"><label class="form-label">Election card no.</label><input class="form-control" @bind="_k.ElectionCard" /></div>
+                            <div class="col-md-3"><label class="form-label">PAN no.</label><input class="form-control" @bind="_k.Pan" /></div>
+                            <div class="col-md-3"><label class="form-label">Driving licence no.</label><input class="form-control" @bind="_k.DrivingLicence" /></div>
+                            <div class="col-md-3"><label class="form-label">Passport no.</label><input class="form-control" @bind="_k.Passport" /></div>
+                            <div class="col-md-3"><label class="form-label">Email ID</label><input id="ndr-kemail" class="form-control" type="email" @bind="_k.Email" /></div>
+                            <div class="col-md-3"><label class="form-label">Nationality</label><input class="form-control" @bind="_k.Nationality" /></div>
+                            <div class="col-md-3"><label class="form-label">Address</label><input class="form-control" @bind="_k.Address" /></div>
+                            <div class="col-md-3"><label class="form-label">State</label><input class="form-control" @bind="_k.State" /></div>
+                            <div class="col-md-3"><label class="form-label">Pincode</label><input class="form-control" @bind="_k.Pincode" /></div>
+                        </div>
+                        <div class="text-end mt-3"><button class="btn btn-outline-primary" type="button" @onclick="AddKin"><i class="bi bi-plus-circle me-1"></i>Add next of kin</button></div>
+                    </div>
+                }
+            }
+        </div>
+    </div>
+}
+
+</div>
+
+<style>
+    .ndr-page {
+        width: 100%;
+        max-width: 1440px;
+        min-width: 0;
+        margin: 0 auto;
+        padding-bottom: 24px;
+    }
+
+        .ndr-page .row {
+            margin-right: 0;
+            margin-left: 0;
+        }
+
+        .ndr-page > .page-header.page-hero {
+            padding: 10px 2px 17px;
+            margin-bottom: 14px;
+            border: 0;
+            border-bottom: 1px solid #dbe3eb;
+            border-radius: 0;
+            background: transparent;
+            box-shadow: none;
+        }
+
+    .ndr-toolbar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 14px 16px;
+        margin-bottom: 10px;
+        border: 1px solid #d8e0e9;
+        border-radius: 7px;
+        background: #fff;
+        box-shadow: 0 3px 12px #193c5a0c;
+    }
+
+    .ndr-search-label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 178px;
+        color: #344c65;
+        font-size: 13px;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+        .ndr-search-label i {
+            color: #17629e;
+            font-size: 16px;
+        }
+
+    .ndr-search-control {
+        display: flex;
+        flex: 1 1 340px;
+        gap: 7px;
+        max-width: 600px;
+    }
+
+        .ndr-search-control .form-control {
+            min-height: 37px;
+            border-radius: 5px;
+        }
+
+        .ndr-search-control .btn, .ndr-toolbar-actions .btn {
+            border-radius: 5px;
+            white-space: nowrap;
+        }
+
+    .ndr-toolbar-hint {
+        color: #748397;
+        font-size: 11px;
+        white-space: nowrap;
+    }
+
+    .ndr-toolbar-actions {
+        display: flex;
+        gap: 7px;
+        margin-left: auto;
+    }
+
+        .ndr-toolbar-actions .btn {
+            min-width: 78px;
+        }
+
+    .ndr-common-fields {
+        margin-bottom: 12px;
+        padding: 14px 16px 16px;
+        border: 1px solid #d8e0e9;
+        border-radius: 7px;
+        background: #fff;
+        box-shadow: 0 3px 12px #193c5a0c;
+    }
+
+    .ndr-common-heading {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 12px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid #e8edf2;
+        color: #173c5c;
+    }
+
+        .ndr-common-heading > i {
+            display: grid;
+            place-items: center;
+            width: 32px;
+            height: 32px;
+            border-radius: 6px;
+            background: #e9f2fa;
+            color: #2875aa;
+        }
+
+        .ndr-common-heading strong {
+            display: block;
+            font-size: 13px;
+        }
+
+        .ndr-common-heading small {
+            display: block;
+            margin-top: 2px;
+            color: #75869a;
+            font-size: 11px;
+        }
+
+    .ndr-tabs {
+        display: flex;
+        align-items: stretch;
+        gap: 2px;
+        overflow-x: auto;
+        padding: 4px 4px 0;
+        border: 1px solid #d5dee8;
+        border-bottom: 0;
+        border-radius: 7px 7px 0 0;
+        background: #e9eef4;
+    }
+
+    .ndr-tab {
+        display: flex;
+        align-items: center;
+        padding: 10px 17px;
+        border: 1px solid transparent;
+        border-radius: 5px 5px 0 0;
+        background: transparent;
+        color: #50657b;
+        font-size: 13px;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+        .ndr-tab:hover {
+            color: #155b92;
+            background: #ffffff9c;
+        }
+
+        .ndr-tab.active {
+            border-color: #d5dee8;
+            border-bottom-color: #fff;
+            background: #fff;
+            color: #145b96;
+            box-shadow: inset 0 -2px #2479b8;
+        }
+
+    .ndr-tab-count {
+        display: inline-grid;
+        place-items: center;
+        min-width: 20px;
+        height: 20px;
+        margin-left: 7px;
+        padding: 0 5px;
+        border-radius: 12px;
+        background: #e7edf4;
+        color: #4f6983;
+        font-size: 10px;
+    }
+
+    .ndr-tab-panel {
+        min-height: 260px;
+        padding: 14px;
+        border: 1px solid #d5dee8;
+        border-radius: 0 0 7px 7px;
+        background: #f7f9fb;
+    }
+
+    .ndr-card {
+        overflow: visible;
+        margin: 0;
+        border: 1px solid #dce4ec;
+        border-radius: 7px;
+        background: #fff;
+        box-shadow: 0 3px 12px #193c5a0a;
+    }
+
+    .ndr-card-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 14px 18px;
+        border-bottom: 1px solid #e7edf3;
+        background: #fbfcfe;
+    }
+
+        .ndr-card-head h3 {
+            margin: 0;
+            color: #173c5c;
+            font-size: 15px;
+            font-weight: 750;
+        }
+
+        .ndr-card-head small {
+            display: block;
+            margin-top: 3px;
+            color: #75869a;
+            font-size: 11px;
+        }
+
+    .ndr-card-body {
+        padding: 20px;
+        background: #fff;
+    }
+
+    .ndr-section-icon {
+        display: grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        border-radius: 7px;
+        font-size: 17px;
+    }
+
+        .ndr-section-icon.blue {
+            background: #e9f2fa;
+            color: #2875aa;
+        }
+
+        .ndr-section-icon.purple {
+            background: #f0ebfb;
+            color: #6951aa;
+        }
+
+        .ndr-section-icon.green {
+            background: #e8f5ee;
+            color: #268252;
+        }
+
+    .ndr-required {
+        margin-left: auto;
+        padding: 4px 8px;
+        border-radius: 4px;
+        background: #fff1f1;
+        color: #bd4552;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+    }
+
+    .ndr-page .form-label {
+        margin-bottom: 5px;
+        color: #40556b;
+        font-size: 12px;
+        font-weight: 700;
+    }
+
+        .ndr-page .form-label b {
+            color: #c84c5b;
+        }
+
+    .ndr-page .form-control, .ndr-page .form-select {
+        min-height: 39px;
+        border-color: #d6dfe8;
+        border-radius: 6px;
+        font-size: 13px;
+    }
+
+    .ndr-page textarea.form-control {
+        min-height: auto;
+    }
+
+    .ndr-page .form-control:focus, .ndr-page .form-select:focus {
+        border-color: #6fa6d1;
+        box-shadow: 0 0 0 3px #2e78ad18;
+    }
+
+    .ndr-page .form-control.ndr-invalid, .ndr-page .form-select.ndr-invalid, .ndr-page textarea.ndr-invalid {
+        border-color: #dc3545 !important;
+        box-shadow: 0 0 0 3px #dc354521 !important;
+    }
+
+    .ndr-page .select2-container.ndr-invalid .select2-selection {
+        border-color: #dc3545 !important;
+        box-shadow: 0 0 0 3px #dc354521 !important;
+    }
+
+    .ndr-subcard {
+        padding: 16px;
+        border: 1px solid #e0e7ee;
+        border-radius: 6px;
+        background: #f9fbfd;
+    }
+
+    .ndr-donor-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: 14px;
+        padding: 12px;
+        margin-top: 10px;
+        border: 1px solid #dce7f0;
+        border-radius: 8px;
+        background: #f8fbfe;
+    }
+
+    .ndr-donor-uhid {
+        flex: 1 1 300px;
+        min-width: 230px;
+    }
+
+    .ndr-donor-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-left: auto;
+    }
+
+    .ndr-switch {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 3px;
+        cursor: pointer;
+        user-select: none;
+    }
+
+        .ndr-switch input {
+            position: absolute;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+    .ndr-switch-track {
+        position: relative;
+        width: 38px;
+        height: 20px;
+        border-radius: 10px;
+        background: #c8d5e2;
+        transition: background .18s ease;
+    }
+
+    .ndr-switch-thumb {
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 1px 2px #193c5a33;
+        transition: transform .18s ease;
+    }
+
+    .ndr-switch input:checked + .ndr-switch-track {
+        background: #2f8f5b;
+    }
+
+        .ndr-switch input:checked + .ndr-switch-track .ndr-switch-thumb {
+            transform: translateX(18px);
+        }
+
+    .ndr-switch-text {
+        font-size: 12px;
+        font-weight: 600;
+        color: #4b6278;
+    }
+
+    .ndr-collapse-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        border: 1px solid #cfdde9;
+        color: #2f6c99;
+    }
+
+    .ndr-kin-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 6px;
+    }
+
+    .ndr-readonly-note {
+        padding: 10px 12px;
+        margin-bottom: 12px;
+        border: 1px solid #d7e8f5;
+        border-radius: 5px;
+        background: #f2f8fc;
+        color: #4b6982;
+        font-size: 12px;
+    }
+
+    .ndr-tag {
+        padding: 4px 9px;
+        border-radius: 12px;
+        background: #eaf1f8;
+        color: #315d83;
+        font-size: 11px;
+        font-weight: 700;
+    }
+
+    .ndr-page .table {
+        font-size: 13px;
+    }
+
+        .ndr-page .table > thead th {
+            background: #f0f4f8;
+            color: #53677c;
+        }
+
+    @@media (max-width: 800px) {
+        .ndr-toolbar {
+            align-items: stretch;
+        }
+
+        .ndr-search-label {
+            width: 100%;
+        }
+
+        .ndr-search-control {
+            max-width: none;
+            flex-basis: 100%;
+        }
+
+        .ndr-toolbar-hint {
+            display: none;
+        }
+
+        .ndr-toolbar-actions {
+            margin-left: 0;
+        }
+
+        .ndr-tab {
+            padding: 10px 12px;
+            font-size: 12px;
+        }
+
+        .ndr-tab-panel {
+            padding: 9px;
+        }
+
+        .ndr-card-head {
+            flex-wrap: wrap;
+            padding: 13px;
+        }
+
+        .ndr-card-body {
+            padding: 14px;
+        }
+
+        .ndr-required {
+            margin-left: 0;
+        }
+    }
+</style>
+
+<style>
+    .ndr-page > .ndr-legacy-breadcrumb {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 10px 14px;
+        margin-bottom: 14px;
+        border: 1px solid #dce7f1;
+        border-radius: 9px;
+        background: linear-gradient(110deg,#f6faff,#fff);
+        color: #52687e;
+        font-size: 13px;
+        box-shadow: 0 3px 12px #1d45610a;
+    }
+
+    .ndr-legacy-breadcrumb > i:first-child {
+        color: #2476ad;
+        font-size: 15px;
+    }
+
+    .ndr-legacy-breadcrumb > i:not(:first-child) {
+        color: #9aabba;
+        font-size: 10px;
+    }
+
+    .ndr-legacy-breadcrumb strong {
+        color: #173f61;
+    }
+
+    .ndr-old-fieldset {
+        min-width: 0;
+        padding: 12px 16px 15px;
+        margin: 0 0 13px;
+        border: 1px solid #dbe4ed;
+        border-radius: 9px;
+        background: #fff;
+        box-shadow: 0 4px 14px #1d45610b;
+    }
+
+        .ndr-old-fieldset legend {
+            float: none;
+            width: auto;
+            padding: 0 8px;
+            margin: 0 0 3px 4px;
+            color: #244b6b;
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+    .ndr-search-fieldset .ndr-toolbar {
+        padding: 3px 2px 0;
+        margin: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+    }
+
+    .ndr-search-label {
+        min-width: auto;
+    }
+
+    .ndr-search-control {
+        flex: 0 1 390px;
+    }
+
+    .ndr-common-fields {
+        /* padding: 15px 16px; */
+        background: linear-gradient(115deg,#fff,#f9fbfe);
+    }
+
+        .ndr-common-fields .form-label {
+            margin-bottom: 5px;
+        }
+
+        .ndr-common-fields textarea.form-control {
+            height: 34px;
+            min-height: 34px;
+            resize: vertical;
+        }
+
+    .ndr-subform-title {
+        padding: 8px 0 6px;
+        margin-top: 5px;
+        border-bottom: 1px solid #e2eaf1;
+        color: #254d6d;
+        font-size: 12px;
+        font-weight: 700;
+    }
+
+    .ndr-tabs {
+        gap: 5px;
+        padding: 6px 7px 0;
+        border: 1px solid #d8e3ed;
+        border-bottom: 0;
+        border-radius: 9px 9px 0 0;
+        background: #edf3f8;
+    }
+
+    .ndr-tab {
+        position: relative;
+        margin: 0;
+        padding: 10px 15px;
+        border: 1px solid transparent;
+        border-radius: 7px 7px 0 0;
+        background: transparent;
+        color: #5c7186;
+        font-size: 13px;
+        font-weight: 650;
+        transition: color .15s ease, background .15s ease;
+    }
+
+        .ndr-tab:hover {
+            background: #fff9;
+            color: #1e6394;
+        }
+
+        .ndr-tab.active {
+            border-color: #d8e3ed;
+            border-bottom-color: #fff;
+            background: #fff;
+            color: #17679d;
+            box-shadow: inset 0 -2px #3184b9;
+        }
+
+    .ndr-tab-count {
+        background: #e5eef5;
+        color: #416785;
+    }
+
+    .ndr-tab-panel {
+        min-height: 260px;
+        padding: 16px;
+        border: 1px solid #d8e3ed;
+        border-radius: 0 0 9px 9px;
+        background: #f7f9fc;
+    }
+
+    .ndr-card {
+        overflow: visible;
+        margin: 0;
+        border: 1px solid #e0e8f0;
+        border-radius: 8px;
+        background: #fff;
+        box-shadow: 0 3px 12px #193c5a0a;
+    }
+
+    .ndr-card-body {
+        padding: 17px;
+    }
+
+    .ndr-page .form-label {
+        color: #344f68;
+        font-size: 11.5px;
+        font-weight: 700;
+        letter-spacing: .01em;
+    }
+
+    .ndr-page .form-control, .ndr-page .form-select {
+        height: 34px;
+        min-height: 34px;
+        padding: 5px 10px;
+        border: 1px solid #cbd8e4;
+        border-radius: 6px;
+        background-color: #fff;
+        color: #24384b;
+        font-size: 12px;
+        line-height: 1.35;
+        transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+    }
+
+    .ndr-page textarea.form-control {
+        height: auto;
+        /* min-height: 58px; */
+        padding: 8px 10px;
+        resize: vertical;
+    }
+
+    .ndr-page select[multiple].form-select {
+        height: auto;
+        min-height: 100px;
+        padding: 6px 9px;
+    }
+
+    .ndr-page .form-control:hover, .ndr-page .form-select:hover {
+        border-color: #9db3c8;
+    }
+
+    .ndr-page .form-control:focus, .ndr-page .form-select:focus {
+        border-color: #347fb5;
+        box-shadow: 0 0 0 3px #347fb51f;
+        outline: 0;
+    }
+
+    .ndr-search-control .ndr-case-select {
+        flex: 1 1 auto;
+        min-width: 280px;
+        height: 38px;
+        min-height: 38px;
+        padding: 6px 38px 6px 12px;
+        border-color: #b9cada;
+        border-radius: 7px;
+        background-color: #fafdff;
+        color: #254663;
+        font-size: 12px;
+        font-weight: 600;
+    }
+
+        .ndr-search-control .ndr-case-select:focus {
+            background-color: #fff;
+            border-color: #287bb5;
+            box-shadow: 0 0 0 3px #287bb51f;
+        }
+
+    .ndr-search-control .btn {
+        height: 38px;
+        min-height: 38px;
+        padding: 6px 16px;
+        border-radius: 7px;
+        font-weight: 650;
+        box-shadow: 0 2px 5px #174c741a;
+    }
+
+    .ndr-page input:disabled, .ndr-page select:disabled {
+        background-color: #f1f4f7;
+        color: #718096;
+    }
+
+    .ndr-kin-status {
+        display: flex;
+        justify-content: flex-end;
+        margin: 0 0 10px;
+    }
+
+    .ndr-readonly-note {
+        border-color: #d6e6f2;
+        border-radius: 7px;
+    }
+
+    .ndr-subcard {
+        border-color: #dce7f0;
+        border-radius: 8px;
+        background: #f8fbfe;
+    }
+
+    @@media (min-width: 801px) and (max-width: 1100px) {
+        .ndr-common-fields .row > .col-lg-3 {
+            flex: 0 0 50%;
+            max-width: 50%;
+        }
+
+        .ndr-search-control {
+            flex: 1 1 360px;
+            min-width: 0;
+        }
+
+            .ndr-search-control .ndr-case-select {
+                min-width: 0;
+            }
+
+        .ndr-toolbar-actions {
+            margin-left: auto;
+        }
+    }
+
+    @@media(max-width:800px) {
+        .ndr-search-control {
+            flex-basis: 100%;
+        }
+
+        .ndr-toolbar-actions {
+            margin-left: 0;
+        }
+
+        .ndr-tabs {
+            overflow-x: auto;
+        }
+
+        .ndr-tab-panel {
+            padding: 8px;
+        }
+
+        .ndr-card-body {
+            padding: 2px;
+        }
+    }
+</style>
+
+@code {
+    private static readonly string[] BloodGroups = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
+    private readonly RecipientForm _r = new();
+    private readonly DonorForm _d = new();
+    private readonly KinForm _k = new();
+    private readonly List<RegistrationDonorInput> _donors = new();
+    private readonly List<RegistrationKinInput> _kin = new();
+    private List<Row> _units = new();
+    private List<Row> _caseOptions = new();
+    private List<Row> _bodyParts = new();
+    private List<Row> _consultants = new();
+    private List<Row> _physicians = new();
+    private List<Row> _uhidHints = new();
+    private List<Row> _existingDonors = new();
+    private List<Row> _existingKin = new();
+    private HashSet<int> _selectedBodyPartIds = new();
+    private bool _kinAvailable = true, _busy;
+    private bool _donorDetailsOpen, _kinDetailsOpen;
+    private string _activeTab = "recipient";
+    private string _caseSearch = "";
+    private string? _editingCaseId;
+    private string _errorText = "", _successText = "";
+    private string? _pendingFocusId;
+
+    // Puts the cursor on the control that failed validation and opens Select2 dropdowns.
+    private void Fail(string message, string? tab = null, string? focusId = null)
+    {
+        if (!string.IsNullOrWhiteSpace(tab)) _activeTab = tab;
+        if (_activeTab == "donor") _donorDetailsOpen = true;
+        if (_activeTab == "kin") _kinDetailsOpen = true;
+        _error = message;
+        if (!string.IsNullOrWhiteSpace(focusId)) _pendingFocusId = focusId;
+    }
+
+    // Errors and confirmations surface as project-wide toasts (no inline alerts).
+    private string _error
+    {
+        get => _errorText;
+        set
+        {
+            _errorText = value ?? "";
+            if (!string.IsNullOrWhiteSpace(_errorText)) Toasts.ShowError(_errorText);
+        }
+    }
+
+    private string _success
+    {
+        get => _successText;
+        set
+        {
+            _successText = value ?? "";
+            if (!string.IsNullOrWhiteSpace(_successText)) Toasts.ShowSuccess(_successText);
+        }
+    }
+    private List<Row> _availableDonorParts => _bodyParts.Where(b => _selectedBodyPartIds.Contains(b.I("BodyPartId")) && !_donors.Any(d => d.BodyPartId == b.I("BodyPartId"))).ToList();
+
+    private string TabClass(string tab) => _activeTab == tab ? "ndr-tab active" : "ndr-tab";
+    private void SetTab(string tab) { _activeTab = tab; _error = ""; }
+    private void ClearForm()
+    {
+        _r.Reset(); _d.Clear(); _k.Clear(); _donors.Clear(); _kin.Clear(); _selectedBodyPartIds.Clear();
+        _existingDonors.Clear(); _existingKin.Clear(); _caseSearch = ""; _editingCaseId = null;
+        _kinAvailable = true; _activeTab = "recipient"; _error = ""; _success = ""; _uhidHints.Clear();
+        _donorDetailsOpen = false; _kinDetailsOpen = false;
+    }
+
+    private bool _select2Ready;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_select2Ready)
+        {
+            _select2Ready = true;
+            try { await JS.InvokeVoidAsync("otmsSelect2.refresh"); } catch { }
+        }
+        if (_pendingFocusId is not null)
+        {
+            var target = _pendingFocusId;
+            _pendingFocusId = null;
+            for (var attempt = 0; attempt < 4; attempt++)
+            {
+                try
+                {
+                    if (await JS.InvokeAsync<bool>("otmsForm.focus", target)) break;
+                }
+                catch { break; }
+                await Task.Delay(120);
+                StateHasChanged();
+            }
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _units = await Repo.RegistrationUnitsAsync();
+            _caseOptions = await Repo.RegistrationCaseOptionsAsync();
+            _bodyParts = await Repo.RegistrationBodyPartsAsync();
+            _consultants = await Repo.RegistrationDoctorsAsync(true);
+            _physicians = await Repo.RegistrationDoctorsAsync(false);
+            var state = await AuthProvider.GetAuthenticationStateAsync();
+            var unit = state.User.FindFirst("Unit")?.Value;
+            if (!string.IsNullOrWhiteSpace(unit) && _units.Any(x => x.S("Code") == unit)) _r.UnitCode = unit;
+        }
+        catch (Exception ex) { _error = "Registration options could not be loaded: " + ex.Message; }
+    }
+
+    private async Task LoadCaseAsync()
+    {
+        _error = ""; _success = "";
+        var search = _caseSearch.Trim();
+        if (string.IsNullOrWhiteSpace(search)) { Fail("Select an existing recipient UHID.", "recipient", "ndr-case"); return; }
+        try
+        {
+            var row = await Repo.GetRegistrationCaseForEditAsync(search);
+            if (row is null) { Fail($"No registration was found for UHID or case '{search}' in OTMS_Blazor.", "recipient", "ndr-case"); return; }
+
+            _editingCaseId = row.S("CaseId"); _caseSearch = row.S("UHID");
+            _r.Uhid = row.S("UHID"); _r.Name = row.S("Name"); _r.FatherName = row.S("FatherName");
+            _r.Guardian = string.IsNullOrWhiteSpace(row.S("RelationshipName")) ? "Father's" : row.S("RelationshipName");
+            _r.Gender = NormalizeGender(row.S("Gender")); _r.Dob = row.D("DateOfBirth")?.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) ?? "";
+            _r.BloodGroup = row.S("BloodGroup"); _r.MobileNo = row.S("MobileNo"); _r.Email = row.S("EmailId");
+            _r.RelationshipWithDonor = row.S("Relationship"); _r.UnitCode = row.S("Unitcode");
+            _r.Consultant = row.S("ConsultantName"); _r.Physician = row.S("PhysicianName");
+            _r.Address = row.S("Address"); _r.Nationality = string.IsNullOrWhiteSpace(row.S("Nationality")) ? "Indian" : row.S("Nationality");
+            _r.State = row.S("State"); _r.Pincode = row.S("Pincode"); _r.ResidentialPhone = row.S("ResidentialPhoneNo");
+            _r.Aadhaar = row.S("AdharNo"); _r.Pan = row.S("PanNo"); _r.Passport = row.S("PassportNo");
+            _r.DrivingLicence = row.S("DrivingLicienceNo"); _r.ElectionCard = row.S("ElectionCardNo");
+            _r.Company = row.S("Company"); _r.Designation = row.S("Designation");
+            _r.CorrespondenceAddress = row.S("CorrespondanceAddress"); _r.CorrespondenceCountry = row.S("CorrespondanceCountry");
+            _r.CorrespondenceState = row.S("CorrespondanceState"); _r.CorrespondencePincode = row.S("CorrespondancePincode");
+            _r.FirstYear = row.S("FirstYear"); _r.IncomeFirstYear = row.S("IncomeFirstYear");
+            _r.SecondYear = row.S("SecondYear"); _r.IncomeSecondYear = row.S("IncomeSecondYear");
+            _r.ThirdYear = row.S("ThirdYear"); _r.IncomeThirdYear = row.S("IncomeThirdYear");
+            _r.LanguageKnown = row.S("LanguageKnown"); _r.Remarks = row.S("Ramarks");
+            _r.Disease = row.S("SufferingFromDisease"); _r.KinReason = row.S("KinReason");
+
+            _selectedBodyPartIds = (await Repo.GetRegistrationBodyPartIdsForEditAsync(_editingCaseId))
+                .Select(x => x.I("BodyPartId")).Where(x => x > 0).ToHashSet();
+            _existingDonors = await Repo.GetRegistrationDonorsForEditAsync(_editingCaseId);
+            _existingKin = await Repo.GetCaseNextOfKinAsync(_editingCaseId);
+            _kinAvailable = _existingKin.Count > 0 || string.IsNullOrWhiteSpace(_r.KinReason);
+            _donors.Clear(); _kin.Clear(); _activeTab = "recipient";
+            _success = $"Case {_editingCaseId} loaded. Edit the fields and select Update to save.";
+        }
+        catch (Exception ex) { _error = "Could not load case: " + ex.Message; }
+    }
+
+    private async Task LookupRecipientAsync()
+    {
+        _error = "";
+        var uhid = _r.Uhid.Trim();
+        if (uhid.Length < 2) { Fail("Enter a recipient UHID first.", "recipient", "ndr-ruhid"); return; }
+        try
+        {
+            _uhidHints = await Repo.SearchPatientUhidSuggestionsAsync(uhid);
+            var patient = await Repo.LookupPatientByUhidAsync(uhid);
+            if (patient is null) { Fail("No matching patient was found in OTMS_Blazor.", "recipient", "ndr-ruhid"); return; }
+            _r.Uhid = patient.S("UhidNo"); _r.Name = patient.S("Name"); _r.FatherName = patient.S("GuardianName");
+            _r.Gender = NormalizeGender(patient.S("Gender")); _r.Dob = DateTime.TryParseExact(patient.S("DateOfBirth"), "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dob) ? dob.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) : "";
+            _r.BloodGroup = patient.S("BloodGroup"); _r.MobileNo = patient.S("MobileNo"); _r.Email = patient.S("Email"); _r.Nationality = patient.S("Nationality");
+            _success = "Patient details loaded from OTMS_Blazor.";
+        }
+        catch (Exception ex) { _error = "Patient lookup failed: " + ex.Message; }
+    }
+
+    private async Task LookupDonorAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_d.Uhid)) { Fail("Enter the donor UHID or mobile number first.", "donor", "ndr-duhid"); return; }
+        try
+        {
+            var value = _d.Uhid.Trim();
+            var patient = _d.SearchByMobile
+                ? await Repo.FindPreRegistrationPersonAsync(value, searchByMobile: true)
+                : await Repo.LookupPatientByUhidAsync(value);
+            if (patient is null)
+            {
+                Fail(_d.SearchByMobile ? "No donor patient was found for that mobile number." : "No donor patient was found in OTMS_Blazor.", "donor", "ndr-duhid");
+                return;
+            }
+            ApplyDonorPatient(patient);
+            _error = "";
+        }
+        catch (Exception ex) { Fail("Donor lookup failed: " + ex.Message, "donor", "ndr-duhid"); }
+    }
+
+    private void ApplyDonorPatient(Row patient)
+    {
+        _d.Uhid = patient.S("UhidNo");
+        _d.Name = patient.S("Name");
+        _d.FatherName = patient.S("GuardianName");
+        _d.Gender = NormalizeGender(patient.S("Gender"));
+        _d.Dob = patient.S("DateOfBirth");
+        _d.BloodGroup = patient.S("BloodGroup");
+        _d.MobileNo = patient.S("MobileNo");
+        _d.ResidentialPhone = patient.S("ResidentialPhoneNo");
+        _d.Email = patient.S("Email");
+        _d.Address = patient.S("Address");
+        _d.State = patient.S("StateName");
+        _d.Pincode = patient.S("Pincode");
+        _d.Aadhaar = patient.S("AadhaarNo");
+        _d.Pan = patient.S("PanNo");
+        _d.Passport = patient.S("PassportNo");
+        _d.DrivingLicence = patient.S("DrivingLicenceNo");
+        var nationality = patient.S("Nationality");
+        if (!string.IsNullOrWhiteSpace(nationality)) _d.Nationality = nationality;
+    }
+
+    private void OnDonorSameAddressChanged(ChangeEventArgs e)
+    {
+        _d.SameAddress = e.Value is bool b && b;
+        if (!_d.SameAddress) return;
+        _d.CorrespondenceAddress = _d.Address;
+        _d.CorrespondenceCountry = _d.Nationality;
+        _d.CorrespondenceState = _d.State;
+        _d.CorrespondencePincode = _d.Pincode;
+    }
+
+    private void RemoveDonor(RegistrationDonorInput donor) => _donors.Remove(donor);
+
+    private void RemoveKin(RegistrationKinInput kin) => _kin.Remove(kin);
+
+    private void OnBodyPartsChanged(ChangeEventArgs e)
+    {
+        var ids = e.Value is string[] values ? values : e.Value is string value ? [value] : Array.Empty<string>();
+        _selectedBodyPartIds = ids.Select(x => int.TryParse(x, out var id) ? id : 0).Where(x => x > 0).ToHashSet();
+        _donors.RemoveAll(d => !_selectedBodyPartIds.Contains(d.BodyPartId));
+    }
+
+    private async Task AddDonor()
+    {
+        if (string.IsNullOrWhiteSpace(_d.Uhid)) { Fail("Enter the donor UHID.", "donor", "ndr-duhid"); return; }
+
+        Row? patient;
+        try { patient = await Repo.LookupPatientByUhidAsync(_d.Uhid.Trim()); }
+        catch (Exception ex) { Fail("Donor lookup failed: " + ex.Message, "donor", "ndr-duhid"); return; }
+        if (patient is null) { Fail("The donor UHID does not exist in OTMS_Blazor.dbo.TBLPATIENT. Use Search to load a patient.", "donor", "ndr-duhid"); return; }
+
+        // Fill only blank fields so anything typed by hand is kept.
+        _d.Uhid = patient.S("UhidNo");
+        if (string.IsNullOrWhiteSpace(_d.Name)) _d.Name = patient.S("Name");
+        if (string.IsNullOrWhiteSpace(_d.FatherName)) _d.FatherName = patient.S("GuardianName");
+        if (string.IsNullOrWhiteSpace(_d.Gender)) _d.Gender = NormalizeGender(patient.S("Gender"));
+        if (string.IsNullOrWhiteSpace(_d.Dob)) _d.Dob = patient.S("DateOfBirth");
+        if (string.IsNullOrWhiteSpace(_d.BloodGroup)) _d.BloodGroup = patient.S("BloodGroup");
+        if (string.IsNullOrWhiteSpace(_d.MobileNo)) _d.MobileNo = patient.S("MobileNo");
+        if (string.IsNullOrWhiteSpace(_d.ResidentialPhone)) _d.ResidentialPhone = patient.S("ResidentialPhoneNo");
+        if (string.IsNullOrWhiteSpace(_d.Email)) _d.Email = patient.S("Email");
+        if (string.IsNullOrWhiteSpace(_d.Address)) _d.Address = patient.S("Address");
+        if (string.IsNullOrWhiteSpace(_d.State)) _d.State = patient.S("StateName");
+        if (string.IsNullOrWhiteSpace(_d.Pincode)) _d.Pincode = patient.S("Pincode");
+        if (string.IsNullOrWhiteSpace(_d.Aadhaar)) _d.Aadhaar = patient.S("AadhaarNo");
+        if (string.IsNullOrWhiteSpace(_d.Pan)) _d.Pan = patient.S("PanNo");
+        if (string.IsNullOrWhiteSpace(_d.Passport)) _d.Passport = patient.S("PassportNo");
+        if (string.IsNullOrWhiteSpace(_d.DrivingLicence)) _d.DrivingLicence = patient.S("DrivingLicenceNo");
+
+        var missing = new List<(string Id, string Label)>();
+        void Require(bool blank, string id, string label) { if (blank) missing.Add((id, label)); }
+        Require(string.IsNullOrWhiteSpace(_d.Name), "ndr-dname", "donor name");
+        Require(string.IsNullOrWhiteSpace(_d.FatherName), "ndr-dfather", "father / mother / husband name");
+        Require(string.IsNullOrWhiteSpace(_d.Gender), "ndr-dgender", "gender");
+        Require(ParseDate(_d.Dob, true) is null, "ndr-ddod", "valid date of birth (dd/MM/yyyy)");
+        Require(string.IsNullOrWhiteSpace(_d.BloodGroup), "ndr-dblood", "blood group");
+        Require(string.IsNullOrWhiteSpace(_d.MobileNo), "ndr-dmobile", "mobile number");
+        Require(string.IsNullOrWhiteSpace(_d.Relationship), "ndr-drel", "relationship with recipient");
+        var part = _bodyParts.FirstOrDefault(b => b.I("BodyPartId") == _d.BodyPartId);
+        Require(part is null, "ndr-dpart", "body part");
+        Require(string.IsNullOrWhiteSpace(_d.Address), "ndr-daddress", "permanent address");
+        if (missing.Count > 0)
+        {
+            Fail("Please provide " + string.Join(", ", missing.Select(m => m.Label)) + ".", "donor", missing[0].Id);
+            return;
+        }
+        if (_donors.Any(x => x.BodyPartId == _d.BodyPartId)) { Fail("A donor is already assigned to that body part.", "donor", "ndr-dpart"); return; }
+
+        var mobileDigits = new string(_d.MobileNo.Where(char.IsDigit).ToArray());
+        if (mobileDigits.Length is < 10 or > 15) { Fail("Donor mobile number must contain 10 to 15 digits.", "donor", "ndr-dmobile"); return; }
+        if (!InputValidation.IsValidEmail(_d.Email)) { Fail("Donor email is invalid. Enter a valid email address or leave it blank.", "donor", "ndr-demail"); return; }
+        if (await Repo.RegistrationDonorExistsAsync(_d.Uhid)) { Fail("This UHID is already registered as a donor.", "donor", "ndr-duhid"); return; }
+
+        if (_d.SameAddress)
+        {
+            _d.CorrespondenceAddress = _d.Address;
+            _d.CorrespondenceCountry = _d.Nationality;
+            _d.CorrespondenceState = _d.State;
+            _d.CorrespondencePincode = _d.Pincode;
+        }
+
+        _donors.Add(new RegistrationDonorInput
+        {
+            Name = _d.Name.Trim(),
+            Uhid = _d.Uhid.Trim(),
+            FatherName = _d.FatherName.Trim(),
+            Gender = _d.Gender,
+            DateOfBirth = ParseDate(_d.Dob, false),
+            BloodGroup = _d.BloodGroup,
+            MobileNo = _d.MobileNo.Trim(),
+            ResidentialPhone = _d.ResidentialPhone.Trim(),
+            Relationship = _d.Relationship.Trim(),
+            RelationshipName = _d.Guardian.Trim(),
+            BodyPartId = _d.BodyPartId,
+            BodyPart = part!.S("BodyPart"),
+            Email = _d.Email.Trim(),
+            Address = _d.Address.Trim(),
+            Nationality = _d.Nationality.Trim(),
+            State = _d.State.Trim(),
+            Pincode = _d.Pincode.Trim(),
+            Aadhaar = _d.Aadhaar.Trim(),
+            Pan = _d.Pan.Trim(),
+            Passport = _d.Passport.Trim(),
+            DrivingLicence = _d.DrivingLicence.Trim(),
+            ElectionCard = _d.ElectionCard.Trim(),
+            CorrespondenceAddress = _d.CorrespondenceAddress.Trim(),
+            CorrespondenceCountry = _d.CorrespondenceCountry.Trim(),
+            CorrespondenceState = _d.CorrespondenceState.Trim(),
+            CorrespondencePincode = _d.CorrespondencePincode.Trim(),
+            LanguageKnown = _d.LanguageKnown.Trim(),
+            ReasonToDonate = _d.ReasonToDonate.Trim(),
+            Company = _d.Company.Trim(),
+            Designation = _d.Designation.Trim(),
+            FirstYear = _d.FirstYear.Trim(),
+            IncomeFirstYear = _d.IncomeFirstYear.Trim(),
+            SecondYear = _d.SecondYear.Trim(),
+            IncomeSecondYear = _d.IncomeSecondYear.Trim(),
+            ThirdYear = _d.ThirdYear.Trim(),
+            IncomeThirdYear = _d.IncomeThirdYear.Trim()
+        });
+        _d.Clear(); _error = "";
+    }
+
+    private void AddKin()
+    {
+        var missing = new List<(string Id, string Label)>();
+        if (string.IsNullOrWhiteSpace(_k.Name)) missing.Add(("ndr-kname", "next-of-kin name"));
+        if (string.IsNullOrWhiteSpace(_k.Relationship)) missing.Add(("ndr-krel", "relationship"));
+        if (string.IsNullOrWhiteSpace(_k.MobileNo)) missing.Add(("ndr-kmobile", "mobile number"));
+        if (missing.Count > 0)
+        {
+            Fail("Please provide " + string.Join(", ", missing.Select(m => m.Label)) + ".", "kin", missing[0].Id);
+            return;
+        }
+
+        var mobileDigits = new string(_k.MobileNo.Where(char.IsDigit).ToArray());
+        if (mobileDigits.Length is < 10 or > 15) { Fail("Next-of-kin mobile number must contain 10 to 15 digits.", "kin", "ndr-kmobile"); return; }
+        if (!InputValidation.IsValidEmail(_k.Email)) { Fail("Next-of-kin email is invalid. Enter a valid email address or leave it blank.", "kin", "ndr-kemail"); return; }
+
+        _kin.Add(new RegistrationKinInput
+        {
+            Uhid = _k.Uhid.Trim(),
+            Name = _k.Name.Trim(),
+            Relationship = _k.Relationship.Trim(),
+            MobileNo = _k.MobileNo.Trim(),
+            ResidentialPhone = _k.ResidentialPhone.Trim(),
+            Aadhaar = _k.Aadhaar.Trim(),
+            Pan = _k.Pan.Trim(),
+            DrivingLicence = _k.DrivingLicence.Trim(),
+            ElectionCard = _k.ElectionCard.Trim(),
+            Passport = _k.Passport.Trim(),
+            Email = _k.Email.Trim(),
+            Address = _k.Address.Trim(),
+            Nationality = _k.Nationality.Trim(),
+            State = _k.State.Trim(),
+            Pincode = _k.Pincode.Trim()
+        });
+        _k.Clear(); _error = "";
+    }
+
+    private async Task SaveAsync()
+    {
+        _error = ""; _success = "";
+        if (_busy) return;
+        var dob = ParseDate(_r.Dob, true);
+        var missing = new List<(string Id, string Label)>();
+        void Require(bool blank, string id, string label) { if (blank) missing.Add((id, label)); }
+        Require(string.IsNullOrWhiteSpace(_r.Uhid), "ndr-ruhid", "recipient UHID");
+        Require(string.IsNullOrWhiteSpace(_r.Name), "ndr-rname", "recipient name");
+        Require(string.IsNullOrWhiteSpace(_r.FatherName), "ndr-father", "guardian name");
+        Require(string.IsNullOrWhiteSpace(_r.Gender), "ndr-gender", "gender");
+        Require(dob is null, "ndr-dob", "valid date of birth (dd/MM/yyyy)");
+        Require(string.IsNullOrWhiteSpace(_r.BloodGroup), "ndr-blood", "blood group");
+        Require(string.IsNullOrWhiteSpace(_r.MobileNo), "ndr-mobile", "mobile number");
+        Require(string.IsNullOrWhiteSpace(_r.RelationshipWithDonor), "ndr-rel", "relationship with donor");
+        Require(string.IsNullOrWhiteSpace(_r.UnitCode), "ndr-unit", "unit");
+        Require(string.IsNullOrWhiteSpace(_r.Consultant), "ndr-consultant", "consultant name");
+        Require(string.IsNullOrWhiteSpace(_r.Physician), "ndr-physician", "surgeon / physician");
+        Require(string.IsNullOrWhiteSpace(_r.Address), "ndr-address", "permanent address");
+        if (missing.Count > 0)
+        {
+            Fail("Please provide " + string.Join(", ", missing.Select(m => m.Label)) + ".", "recipient", missing[0].Id);
+            return;
+        }
+
+        var mobileDigits = new string(_r.MobileNo.Where(char.IsDigit).ToArray());
+        if (mobileDigits.Length is < 10 or > 15)
+        {
+            Fail("Mobile number must contain 10 to 15 digits.", "recipient", "ndr-mobile");
+            return;
+        }
+        if (!InputValidation.IsValidEmail(_r.Email))
+        {
+            Fail("Email is invalid. Enter a valid email address or leave it blank.", "recipient", "ndr-email");
+            return;
+        }
+
+        if (_editingCaseId is null)
+        {
+            if (_selectedBodyPartIds.Count == 0)
+            {
+                Fail("Select at least one body part.", "recipient", "ndr-bodyparts");
+                return;
+            }
+
+            var missingDonorParts = _selectedBodyPartIds
+                .Where(id => _donors.All(d => d.BodyPartId != id))
+                .Select(id => _bodyParts.FirstOrDefault(b => b.I("BodyPartId") == id)?.S("BodyPart") ?? $"body part {id}")
+                .ToList();
+            if (missingDonorParts.Count > 0)
+            {
+                Fail($"Add one donor for each selected body part. Missing donor for: {string.Join(", ", missingDonorParts)}.", "donor", "ndr-duhid");
+                return;
+            }
+
+            if (_kinAvailable && _kin.Count == 0)
+            {
+                Fail("Add at least one next-of-kin contact or mark next of kin as unavailable.", "kin", "ndr-kname");
+                return;
+            }
+            if (!_kinAvailable && string.IsNullOrWhiteSpace(_r.KinReason))
+            {
+                Fail("Enter a reason why next of kin is unavailable.", "recipient", "ndr-kinreason");
+                return;
+            }
+        }
+        _busy = true;
+        try
+        {
+            var uhid = _r.Uhid.Trim();
+            var state = await AuthProvider.GetAuthenticationStateAsync();
+            var user = state.User.Identity?.Name ?? state.User.FindFirst("UsrName")?.Value ?? "OTMS";
+            if (_editingCaseId is not null)
+            {
+                var updated = await Repo.UpdateRegistrationRecipientAsync(_editingCaseId, uhid, _r.Name.Trim(), _r.Guardian,
+                    _r.FatherName.Trim(), _r.Gender, dob!.Value, _r.BloodGroup, _r.RelationshipWithDonor.Trim(),
+                    _r.MobileNo.Trim(), _r.ResidentialPhone, _r.Aadhaar, _r.Pan, _r.DrivingLicence,
+                    _r.ElectionCard, _r.Passport, _r.Email, _r.Address.Trim(), _r.Nationality, _r.State,
+                    _r.Pincode, _r.CorrespondenceAddress, _r.CorrespondenceCountry, _r.CorrespondenceState,
+                    _r.CorrespondencePincode, _r.Company, _r.Designation, _r.FirstYear, _r.IncomeFirstYear,
+                    _r.SecondYear, _r.IncomeSecondYear, _r.ThirdYear, _r.IncomeThirdYear, _r.LanguageKnown,
+                    _r.Consultant.Trim(), _r.Physician.Trim(), _r.Remarks, _r.Disease,
+                    _kinAvailable ? "" : _r.KinReason.Trim(), _r.UnitCode, user);
+                if (updated == 0) { Fail("The case was not updated. Confirm its UHID and try again.", "recipient", "ndr-ruhid"); return; }
+                _success = $"Case {_editingCaseId} updated successfully.";
+                return;
+            }
+
+            if (await Repo.RegistrationRecipientExistsAsync(uhid)) { Fail("This UHID is already registered as a recipient.", "recipient", "ndr-ruhid"); return; }
+            if (await Repo.LookupPatientByUhidAsync(uhid) is null) { Fail("The recipient UHID does not exist in OTMS_Blazor.dbo.TBLPATIENT.", "recipient", "ndr-ruhid"); return; }
+            var caseId = await Repo.CreateRegistrationCaseAsync(_r.Name.Trim(), _r.Guardian, _r.FatherName.Trim(), _r.Gender, dob!.Value,
+                _r.BloodGroup, _r.RelationshipWithDonor.Trim(), uhid, _r.MobileNo.Trim(), _r.ResidentialPhone, _r.Aadhaar, _r.Pan,
+                _r.DrivingLicence, _r.ElectionCard, _r.Passport, _r.Email, _r.Address.Trim(), _r.Nationality, _r.State, _r.Pincode,
+                _r.CorrespondenceAddress, _r.CorrespondenceCountry, _r.CorrespondenceState, _r.CorrespondencePincode,
+                _r.Company, _r.Designation, _r.FirstYear, _r.IncomeFirstYear, _r.SecondYear, _r.IncomeSecondYear, _r.ThirdYear,
+                _r.IncomeThirdYear, _r.LanguageKnown, user, _r.Consultant.Trim(), _r.Physician.Trim(), _r.Remarks, _r.Disease,
+                _r.UnitCode, _kinAvailable ? "" : _r.KinReason.Trim(), _donors, _kin);
+            _caseOptions = await Repo.RegistrationCaseOptionsAsync();
+            _success = string.IsNullOrWhiteSpace(caseId) ? "Registration saved." : $"Registration saved successfully. Case ID: {caseId}";
+            _r.Reset(); _d.Clear(); _k.Clear(); _donors.Clear(); _kin.Clear(); _existingDonors.Clear(); _existingKin.Clear();
+            _selectedBodyPartIds.Clear(); _kinAvailable = true; _caseSearch = ""; _editingCaseId = null;
+            _donorDetailsOpen = false; _kinDetailsOpen = false;
+        }
+        catch (Exception ex) { _error = "Registration could not be saved: " + ex.Message; }
+        finally { _busy = false; }
+    }
+
+    private static DateTime? ParseDate(string text, bool required)
+        => DateTime.TryParseExact(text?.Trim(), "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var value) ? value.Date : null;
+    private static string FormatDob(DateTime? value) => value?.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) ?? "";
+    private static string NormalizeGender(string? value) => (value ?? "").Trim().ToUpperInvariant() switch { "M" => "MALE", "F" => "FEMALE", "MALE" => "MALE", "FEMALE" => "FEMALE", "OTHER" => "OTHER", var g => g };
+
+    private sealed class RecipientForm
+    {
+        public string Uhid { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string FatherName { get; set; } = "";
+        public string Guardian { get; set; } = "Father's";
+        public string Gender { get; set; } = "";
+        public string Dob { get; set; } = "";
+        public string BloodGroup { get; set; } = "";
+        public string MobileNo { get; set; } = "";
+        public string Email { get; set; } = "";
+        public string RelationshipWithDonor { get; set; } = "";
+        public string UnitCode { get; set; } = "";
+        public string Consultant { get; set; } = "";
+        public string Physician { get; set; } = "";
+        public string Address { get; set; } = "";
+        public string Nationality { get; set; } = "Indian";
+        public string State { get; set; } = "";
+        public string Pincode { get; set; } = "";
+        public string ResidentialPhone { get; set; } = "";
+        public string Aadhaar { get; set; } = "";
+        public string Pan { get; set; } = "";
+        public string Passport { get; set; } = "";
+        public string DrivingLicence { get; set; } = "";
+        public string ElectionCard { get; set; } = "";
+        public string Company { get; set; } = "";
+        public string Designation { get; set; } = "";
+        public string CorrespondenceAddress { get; set; } = "";
+        public string CorrespondenceCountry { get; set; } = "";
+        public string CorrespondenceState { get; set; } = "";
+        public string CorrespondencePincode { get; set; } = "";
+        public string Remarks { get; set; } = "";
+        public string Disease { get; set; } = "";
+        public string KinReason { get; set; } = "";
+        public string FirstYear { get; set; } = "";
+        public string IncomeFirstYear { get; set; } = "";
+        public string SecondYear { get; set; } = "";
+        public string IncomeSecondYear { get; set; } = "";
+        public string ThirdYear { get; set; } = "";
+        public string IncomeThirdYear { get; set; } = "";
+        public string LanguageKnown { get; set; } = "";
+        public void Reset() { var unit = UnitCode; Uhid = Name = FatherName = Gender = Dob = BloodGroup = MobileNo = Email = RelationshipWithDonor = Consultant = Physician = Address = State = Pincode = ResidentialPhone = Aadhaar = Pan = Passport = DrivingLicence = ElectionCard = Company = Designation = CorrespondenceAddress = CorrespondenceCountry = CorrespondenceState = CorrespondencePincode = Remarks = Disease = KinReason = FirstYear = IncomeFirstYear = SecondYear = IncomeSecondYear = ThirdYear = IncomeThirdYear = LanguageKnown = ""; Guardian = "Father's"; Nationality = "Indian"; UnitCode = unit; }
+    }
+    private sealed class DonorForm
+    {
+        public string Uhid { get; set; } = "";
+        public bool SearchByMobile { get; set; }
+        public string Name { get; set; } = "";
+        public string Guardian { get; set; } = "Father's";
+        public string FatherName { get; set; } = "";
+        public string Gender { get; set; } = "";
+        public string Dob { get; set; } = "";
+        public string BloodGroup { get; set; } = "";
+        public string MobileNo { get; set; } = "";
+        public string ResidentialPhone { get; set; } = "";
+        public string Email { get; set; } = "";
+        public string Aadhaar { get; set; } = "";
+        public string Pan { get; set; } = "";
+        public string DrivingLicence { get; set; } = "";
+        public string ElectionCard { get; set; } = "";
+        public string Passport { get; set; } = "";
+        public string Relationship { get; set; } = "";
+        public int BodyPartId { get; set; }
+        public string ReasonToDonate { get; set; } = "";
+        public string Address { get; set; } = "";
+        public string Nationality { get; set; } = "Indian";
+        public string State { get; set; } = "";
+        public string Pincode { get; set; } = "";
+        public string CorrespondenceAddress { get; set; } = "";
+        public string CorrespondenceCountry { get; set; } = "";
+        public string CorrespondenceState { get; set; } = "";
+        public string CorrespondencePincode { get; set; } = "";
+        public string LanguageKnown { get; set; } = "";
+        public string Company { get; set; } = "";
+        public string Designation { get; set; } = "";
+        public string FirstYear { get; set; } = "";
+        public string IncomeFirstYear { get; set; } = "";
+        public string SecondYear { get; set; } = "";
+        public string IncomeSecondYear { get; set; } = "";
+        public string ThirdYear { get; set; } = "";
+        public string IncomeThirdYear { get; set; } = "";
+        public bool SameAddress { get; set; }
+        public void Clear()
+        {
+            Uhid = Name = FatherName = Gender = Dob = BloodGroup = MobileNo = Relationship = Email = Address = "";
+            ResidentialPhone = Aadhaar = Pan = DrivingLicence = ElectionCard = Passport = ReasonToDonate = "";
+            State = Pincode = CorrespondenceAddress = CorrespondenceState = CorrespondencePincode = LanguageKnown = "";
+            Company = Designation = FirstYear = IncomeFirstYear = SecondYear = IncomeSecondYear = ThirdYear = IncomeThirdYear = "";
+            Guardian = "Father's"; Nationality = "Indian"; BodyPartId = 0; SameAddress = false;
+        }
+    }
+    private sealed class KinForm
+    {
+        public string Uhid { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Relationship { get; set; } = "";
+        public string Aadhaar { get; set; } = "";
+        public string MobileNo { get; set; } = "";
+        public string ResidentialPhone { get; set; } = "";
+        public string ElectionCard { get; set; } = "";
+        public string Pan { get; set; } = "";
+        public string DrivingLicence { get; set; } = "";
+        public string Passport { get; set; } = "";
+        public string Email { get; set; } = "";
+        public string Address { get; set; } = "";
+        public string Nationality { get; set; } = "Indian";
+        public string State { get; set; } = "";
+        public string Pincode { get; set; } = "";
+        public void Clear()
+        {
+            Uhid = Name = Relationship = Aadhaar = MobileNo = ResidentialPhone = ElectionCard = Pan = "";
+            DrivingLicence = Passport = Email = Address = State = Pincode = "";
+            Nationality = "Indian";
+        }
+    }
+}

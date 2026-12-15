@@ -1,0 +1,178 @@
+@inject MenuService MenuService
+@inject AuthenticationStateProvider AuthProvider
+@inject NavigationManager Nav
+@implements IDisposable
+
+<nav class="otms-nav" aria-label="Main navigation">
+    @if (_loading)
+    {
+        <div class="nav-loading">
+            <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+            Loading menu...
+        </div>
+    }
+    else
+    {
+        <NavLink class="nav-link nav-dashboard" href="/" Match="NavLinkMatch.All">
+            <span class="nav-glyph"><i class="fa fa-th-large" aria-hidden="true"></i></span>
+            <span class="nav-label">Dashboard</span>
+        </NavLink>
+
+        @if (_menus.Count == 0)
+        {
+            <div class="nav-empty">
+                <div class="nav-empty-title">No menus available</div>
+                <div class="nav-empty-sub">No active menu privileges were found for this role.</div>
+            </div>
+        }
+
+        @foreach (var root in _menus)
+        {
+            if (root.HasChildren)
+            {
+                var open = _expanded.Contains(root.Code);
+                var current = IsGroupActive(root);
+                var bodyId = GroupId(root);
+                <div class="nav-group @GroupTheme(root) @(open ? "is-open" : "is-collapsed") @(current ? "is-current" : string.Empty)">
+                    <button type="button" class="nav-group-toggle"
+                            @onclick="() => ToggleGroup(root.Code)"
+                            aria-expanded="@(open ? "true" : "false")"
+                            aria-controls="@bodyId">
+                        <span class="nav-group-icon"><i class="fa @GroupIcon(root)" aria-hidden="true"></i></span>
+                        <span class="nav-group-name">@root.Name</span>
+                        <span class="nav-group-count" title="@root.Children.Count menu items">@root.Children.Count</span>
+                        <span class="nav-group-chevron"><i class="fa fa-chevron-down" aria-hidden="true"></i></span>
+                    </button>
+                    <div class="nav-group-body" id="@bodyId">
+                        <div class="nav-group-body-inner">
+                            <div class="nav-group-list">
+                                @foreach (var child in root.Children)
+                                {
+                                    <NavLink class="nav-link nav-sub-link" href="@child.Route">
+                                        <span class="nav-dot"></span>
+                                        <span class="nav-label">@child.Name</span>
+                                    </NavLink>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+            else if (!string.IsNullOrWhiteSpace(root.Route))
+            {
+                <NavLink class="nav-link nav-single" href="@root.Route">
+                    <span class="nav-dot"></span>
+                    <span class="nav-label">@root.Name</span>
+                </NavLink>
+            }
+        }
+    }
+</nav>
+
+@code {
+    private List<MenuNode> _menus = new();
+    private readonly HashSet<string> _expanded = new(StringComparer.OrdinalIgnoreCase);
+    private bool _loading = true;
+    private string _path = "/";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _path = NormalizePath(Nav.Uri);
+        Nav.LocationChanged += OnLocationChanged;
+        AuthProvider.AuthenticationStateChanged += OnAuthChanged;
+        await LoadMenuAsync();
+    }
+
+    private async void OnAuthChanged(Task<AuthenticationState> task)
+    {
+        try
+        {
+            await LoadMenuAsync();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch
+        {
+            // ignored
+        }
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        _path = NormalizePath(e.Location);
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadMenuAsync()
+    {
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        var role = state.User.FindFirst("Role")?.Value ?? string.Empty;
+        _menus = await MenuService.GetMenuAsync(role);
+        _loading = false;
+    }
+
+    private void ToggleGroup(string code)
+    {
+        // All groups start collapsed; a click opens or closes the group.
+        if (!_expanded.Add(code))
+            _expanded.Remove(code);
+    }
+
+    private bool IsGroupActive(MenuNode root) => root.Children.Any(c => IsRouteActive(c.Route));
+
+    private bool IsRouteActive(string? route)
+    {
+        if (string.IsNullOrWhiteSpace(route)) return false;
+        var normalized = NormalizePath(route);
+        if (normalized == "/") return _path == "/";
+        return _path == normalized || _path.StartsWith(normalized + "/", StringComparison.Ordinal);
+    }
+
+    private static string NormalizePath(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "/";
+        var path = value.Trim();
+        var scheme = path.IndexOf("://", StringComparison.Ordinal);
+        if (scheme >= 0)
+        {
+            var slash = path.IndexOf('/', scheme + 3);
+            path = slash >= 0 ? path[slash..] : "/";
+        }
+        var cut = path.IndexOfAny(['?', '#']);
+        if (cut >= 0) path = path[..cut];
+        if (path.Length > 1) path = path.TrimEnd('/');
+        if (path.Length == 0) path = "/";
+        return path.ToLowerInvariant();
+    }
+
+    private static string GroupId(MenuNode root)
+    {
+        var safe = new string((root.Code ?? string.Empty).Select(ch => char.IsLetterOrDigit(ch) ? ch : '-').ToArray());
+        return "nav-group-" + safe.ToLowerInvariant();
+    }
+
+    private static string GroupTheme(MenuNode root)
+    {
+        var name = (root.Name ?? string.Empty).ToLowerInvariant();
+        if (name.Contains("admin")) return "grp-admin";
+        if (name.Contains("oper")) return "grp-operation";
+        if (name.Contains("master")) return "grp-master";
+        if (name.Contains("report") || name.Contains("repot")) return "grp-reports";
+        return "grp-default";
+    }
+
+    private static string GroupIcon(MenuNode root)
+    {
+        var name = (root.Name ?? string.Empty).ToLowerInvariant();
+        if (name.Contains("admin")) return "fa-cogs";
+        if (name.Contains("oper")) return "fa-stethoscope";
+        if (name.Contains("master")) return "fa-database";
+        if (name.Contains("report") || name.Contains("repot")) return "fa-bar-chart-o";
+        return "fa-folder-o";
+    }
+
+    public void Dispose()
+    {
+        Nav.LocationChanged -= OnLocationChanged;
+        AuthProvider.AuthenticationStateChanged -= OnAuthChanged;
+    }
+}

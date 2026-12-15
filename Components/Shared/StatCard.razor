@@ -1,0 +1,15 @@
+﻿<div class="stat-card stat-@Tone">
+    <div class="stat-icon">@Icon</div>
+    <div class="stat-body">
+        <div class="stat-value">@Value.ToString("N0")</div>
+        <div class="stat-label">@Label</div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = string.Empty;
+    [Parameter] public long Value { get; set; }
+    [Parameter] public string Icon { get; set; } = "-";
+    [Parameter] public string Tone { get; set; } = "primary";
+}
+

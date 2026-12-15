@@ -1,0 +1,15 @@
+@{
+    var text = string.IsNullOrWhiteSpace(Status) ? "Pending" : Status.Trim();
+    var tone = text.ToLowerInvariant() switch
+    {
+        "approved" or "verified" or "completed" or "active" => "success",
+        "rejected" or "declined" or "cancelled" => "danger",
+        "pending" or "not verified" => "warning",
+        _ => "secondary"
+    };
+}
+<span class="badge rounded-pill text-bg-@tone badge-status">@text</span>
+
+@code {
+    [Parameter] public string? Status { get; set; }
+}

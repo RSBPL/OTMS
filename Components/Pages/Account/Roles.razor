@@ -1,0 +1,170 @@
+@page "/account/roles"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+@inject ToastService Toasts
+
+<PageTitle>Define Login Roles - OTMS</PageTitle>
+
+<PageHeader Title="Define Login Roles" Subtitle="Roles used by PrivilegeMaster to drive the menu.">
+    <Actions>
+        <button class="btn btn-accent" @onclick="StartAdd">+ Add role</button>
+    </Actions>
+</PageHeader>
+
+@if (_showForm)
+{
+    <div class="card mb-3">
+        <div class="card-header">@(_isNew ? "New role" : $"Edit role #{_code}")</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">Code</label>
+                    <input class="form-control" value="@(_code > 0 ? _code.ToString() : "(auto)")" disabled />
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label">Role description <span class="req-star">*</span></label>
+                    <input class="form-control" @bind="_description" />
+                </div>
+            </div>
+            <div class="mt-3 d-flex gap-2 justify-content-end">
+                <button class="btn btn-primary" @onclick="SaveAsync" disabled="@_saving">@(_saving ? "Savingâ€¦" : "Save")</button>
+                <button class="btn btn-outline-secondary" @onclick="() => _showForm = false">Cancel</button>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="card">
+    <div class="table-toolbar">
+        <input class="form-control" placeholder="Search code or role..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
+        <TablePager Total="FilteredRoles.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr><th>Code</th><th>Role description</th><th class="text-end">Actions</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var r in PagedRoles)
+                {
+                    <tr>
+                        <td><span class="chip">@r.Code</span></td>
+                        <td class="fw-semibold">@r.RoleDescription</td>
+                        <td class="action-cell text-end">
+                            <button type="button" class="btn btn-icon btn-icon-edit" data-bs-toggle="tooltip" data-bs-title="Edit" title="Edit" aria-label="Edit" @onclick="() => StartEdit(r)"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-icon btn-icon-delete" data-bs-toggle="tooltip" data-bs-title="Delete" title="Delete" aria-label="Delete" @onclick="() => AskDelete(r)"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                        </td>
+                    </tr>
+                }
+                @if (FilteredRoles.Count == 0)
+                {
+                    <tr><td colspan="3" class="text-center text-muted py-4">No roles found.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<ConfirmDialog Show="_confirmDelete" Title="Delete Role" Message="@($"Are you sure you want to delete role '{_deleteName}' ({_deleteCode})?")" OnConfirm="ConfirmDeleteAsync" OnCancel="CancelDelete" />
+
+@code {
+    private List<RoleRecord> _roles = new();
+    private string _search = "";
+    private int _page = 1;
+    private const int PageSize = 7;
+    private List<RoleRecord> FilteredRoles => _roles.Where(r =>
+        string.IsNullOrWhiteSpace(_search)
+        || r.Code.ToString().Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || (r.RoleDescription ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+    private List<RoleRecord> PagedRoles => FilteredRoles.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+    private void ResetPage() => _page = 1;
+    private bool _showForm;
+    private bool _isNew;
+    private bool _saving;
+    private long _code;
+    private string _description = "";
+    private bool _confirmDelete;
+    private long _deleteCode;
+    private string _deleteName = "";
+
+    protected override async Task OnInitializedAsync() => _roles = await Repo.ListRolesAsync();
+
+    private async Task StartAdd()
+    {
+        _showForm = true;
+        _isNew = true;
+        _description = "";
+        try
+        {
+            _code = await Repo.GetNextRoleCodeAsync();
+        }
+        catch
+        {
+            _code = (_roles.Count == 0 ? 1 : _roles.Max(x => x.Code) + 1);
+        }
+    }
+
+    private void StartEdit(RoleRecord r)
+    {
+        _showForm = true;
+        _isNew = false;
+        _code = r.Code;
+        _description = r.RoleDescription ?? "";
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_description))
+        {
+            Toasts.ShowError("Role description is required.");
+            return;
+        }
+        try
+        {
+            _saving = true;
+            await Repo.SaveRoleAsync(_code, _description.Trim(), _isNew);
+            Toasts.ShowSuccess(_isNew ? "Role created." : "Role updated.");
+            _showForm = false;
+            _roles = await Repo.ListRolesAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not save role: " + ex.Message);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void AskDelete(RoleRecord r)
+    {
+        _deleteCode = r.Code;
+        _deleteName = r.RoleDescription ?? r.Code.ToString();
+        _confirmDelete = true;
+    }
+
+    private void CancelDelete()
+    {
+        _confirmDelete = false;
+        _deleteCode = 0;
+        _deleteName = "";
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        try
+        {
+            await Repo.DeleteRoleAsync(_deleteCode);
+            _confirmDelete = false;
+            Toasts.ShowSuccess($"Role #{_deleteCode} deleted.");
+            _roles = await Repo.ListRolesAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not delete role: " + ex.Message);
+        }
+    }
+}
+

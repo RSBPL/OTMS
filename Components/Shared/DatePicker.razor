@@ -1,0 +1,89 @@
+@using System.Globalization
+
+<div class="otms-date-picker">
+    <div class="input-group input-group-sm">
+        <input class="form-control" id="@InputId" value="@Value" @onchange="OnTextChanged" placeholder="dd/MM/yyyy" maxlength="10" aria-label="Date (dd/MM/yyyy)" />
+        <button type="button" class="input-group-text otms-date-picker-toggle" aria-label="Open calendar" title="Open calendar" @onclick="ToggleCalendar">
+            <i class="bi bi-calendar3" aria-hidden="true"></i>
+        </button>
+    </div>
+    @if (_isOpen)
+    {
+        <div class="otms-date-picker-backdrop" @onclick="CloseCalendar">
+            <div class="otms-date-picker-popover" @onclick:stopPropagation="true">
+                <div class="otms-date-picker-heading">
+                    <button type="button" aria-label="Previous month" @onclick="() => ChangeMonth(-1)"><i class="bi bi-chevron-left"></i></button>
+                    <strong>@_month.ToString("MMMM yyyy", CultureInfo.InvariantCulture)</strong>
+                    <button type="button" aria-label="Next month" @onclick="() => ChangeMonth(1)"><i class="bi bi-chevron-right"></i></button>
+                </div>
+                <div class="otms-date-picker-grid otms-date-picker-weekdays">
+                    @foreach (var day in Weekdays)
+                    {
+                        <span>@day</span>
+                    }
+                </div>
+                <div class="otms-date-picker-grid">
+                    @foreach (var day in MonthDays)
+                    {
+                        if (day.HasValue)
+                        {
+                            <button type="button" class="@DayClass(day.Value)" @onclick="() => SelectDate(day.Value)">@day.Value.Day</button>
+                        }
+                        else
+                        {
+                            <span></span>
+                        }
+                    }
+                </div>
+                <div class="otms-date-picker-footer">
+                    <span>Choose a date</span>
+                    <button type="button" @onclick="SelectToday">Today</button>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public string? InputId { get; set; }
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    private bool _isOpen;
+    private DateTime _month = DateTime.Today;
+    private static readonly string[] Weekdays = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+
+    private IEnumerable<DateTime?> MonthDays
+    {
+        get
+        {
+            var first = new DateTime(_month.Year, _month.Month, 1);
+            var offset = ((int)first.DayOfWeek + 6) % 7;
+            for (var i = 0; i < offset; i++) yield return null;
+            for (var day = 1; day <= DateTime.DaysInMonth(_month.Year, _month.Month); day++)
+                yield return new DateTime(_month.Year, _month.Month, day);
+        }
+    }
+
+    private void ToggleCalendar()
+    {
+        if (!_isOpen && DateTime.TryParseExact(Value, "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var selected))
+            _month = new DateTime(selected.Year, selected.Month, 1);
+        _isOpen = !_isOpen;
+    }
+
+    private void ChangeMonth(int delta) => _month = _month.AddMonths(delta);
+    private void CloseCalendar() => _isOpen = false;
+    private bool IsSelected(DateTime date) => DateTime.TryParseExact(Value, "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var selected) && selected.Date == date.Date;
+    private string DayClass(DateTime date) => $"{(IsSelected(date) ? "selected " : "")}{(date.Date == DateTime.Today ? "today" : "")}".Trim();
+
+    private Task SelectToday() => SelectDate(DateTime.Today);
+
+    private async Task SelectDate(DateTime date)
+    {
+        await ValueChanged.InvokeAsync(date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture));
+        _isOpen = false;
+    }
+
+    private Task OnTextChanged(ChangeEventArgs args) => ValueChanged.InvokeAsync(args.Value?.ToString() ?? "");
+}

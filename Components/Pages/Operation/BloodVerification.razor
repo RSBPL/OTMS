@@ -1,0 +1,118 @@
+@page "/operation/blood-verification"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+@inject AuthenticationStateProvider AuthProvider
+@inject ToastService Toasts
+
+<PageTitle>Blood Verification - OTMS</PageTitle>
+
+<PageHeader Title="Blood Verification" Subtitle="Blood group verification and lab sign-off for cases.">
+    <Actions>
+        <a class="btn btn-outline-primary" href="/operation/lab-testing">Lab testing</a>
+    </Actions>
+</PageHeader>
+
+<div class="row g-3 mb-3">
+    <div class="col-lg-5">
+        <div class="card h-100">
+            <div class="card-header">Recipient blood groups</div>
+            <div class="card-body">
+                @if (_blood.Count == 0)
+                {
+                    <div class="text-muted">No recipient blood group data.</div>
+                }
+                else
+                {
+                    @foreach (var b in _blood)
+                    {
+                        var cnt = b.I("Cnt");
+                        var pct = MaxBlood == 0 ? 0 : (int)Math.Round(cnt * 100.0 / MaxBlood);
+                        <div class="bar-row">
+                            <span>@b.S("BloodGroup")</span>
+                            <span class="bar-track"><span class="bar-fill" style="width:@(pct)%"></span></span>
+                            <span class="bar-value">@cnt</span>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center gap-2">
+                <span>Verification records</span>
+                <div class="d-flex align-items-center gap-2 ms-auto">
+                    <input class="form-control form-control-sm" style="max-width:240px" placeholder="Search case, UHID, status..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
+                    <TablePager Total="Filtered.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead><tr><th>Case</th><th>UHID</th><th>Status</th><th>Created</th><th class="text-end">Decision</th></tr></thead>
+                    <tbody>
+                        @foreach (var r in Paged)
+                        {
+                            <tr>
+                                <td><span class="chip">@r.S("CaseId")</span></td>
+                                <td>@r.S("Uhid")</td>
+                                <td><StatusBadge Status="@r.S("ApproveReject")" /></td>
+                                <td class="text-muted">@r.DateStr("CreateDate")</td>
+                                <td class="text-end">
+                                    <button class="btn btn-sm btn-success" @onclick='() => DecideAsync(r.I("Id"), "Approved")'>Approve</button>
+                                    <button class="btn btn-sm btn-outline-danger" @onclick='() => DecideAsync(r.I("Id"), "Rejected")'>Reject</button>
+                                </td>
+                            </tr>
+                        }
+                        @if (Filtered.Count == 0)
+                        {
+                            <tr><td colspan="5" class="text-center text-muted py-4">No blood verification records found.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<Row> _items = new();
+    private List<Row> _blood = new();
+    private string _search = "";
+    private int _page = 1;
+    private const int PageSize = 7;
+    private List<Row> Filtered => _items.Where(r =>
+        string.IsNullOrWhiteSpace(_search)
+        || r.S("CaseId").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || r.S("UhidNo").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || r.S("Status").Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+    private List<Row> Paged => Filtered.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+    private void ResetPage() => _page = 1;
+    private int MaxBlood;
+    private string _user = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        _user = state.User.Identity?.Name ?? "system";
+        _items = await Repo.ListBloodVerificationsAsync();
+        _blood = await Repo.BloodGroupSummaryAsync();
+        MaxBlood = _blood.Count == 0 ? 0 : _blood.Max(x => x.I("Cnt"));
+    }
+
+    private async Task DecideAsync(int id, string status)
+    {
+        try
+        {
+            await Repo.SetBloodVerificationStatusAsync(id, status, _user);
+            Toasts.ShowSuccess($"Blood verification {status.ToLowerInvariant()}.");
+            _items = await Repo.ListBloodVerificationsAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not update: " + ex.Message);
+        }
+    }
+}
+

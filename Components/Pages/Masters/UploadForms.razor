@@ -1,0 +1,123 @@
+@page "/masters/upload-forms"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+
+<PageTitle>Upload Form - OTMS</PageTitle>
+
+<PageHeader Title="Upload Form" Subtitle="Document checklist definitions and the forms captured against cases.">
+    <Actions>
+        <a class="btn btn-accent" href="/operation/upload-documents">Open Upload Documents</a>
+    </Actions>
+</PageHeader>
+
+<div class="row g-3">
+    <div class="col-lg-5">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center gap-2">
+                <span>Checklist document types</span>
+                <div class="d-flex align-items-center gap-2 ms-auto">
+                    <input class="form-control form-control-sm" style="max-width:200px" placeholder="Search type..." @bind="_typeSearch" @bind:event="oninput" @bind:after="ResetTypePage" />
+                    <TablePager Total="FilteredTypes.Count" Page="_typePage" PageSize="PageSize" PageChanged="p => _typePage = p" />
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead><tr><th>Document</th><th>Description</th><th class="text-end">Uploaded</th></tr></thead>
+                    <tbody>
+                        @foreach (var d in PagedTypes)
+                        {
+                            var count = _documents.Count(x => x.S("DocumentTypeName") == d.DocumentName);
+                            <tr>
+                                <td class="fw-semibold">@d.DocumentName</td>
+                                <td class="text-muted small">@d.Description</td>
+                                <td class="text-end"><span class="chip">@count</span></td>
+                            </tr>
+                        }
+                        @if (FilteredTypes.Count == 0)
+                        {
+                            <tr><td colspan="3" class="text-center text-muted py-4">No document types found.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center gap-2">
+                <span>Recently captured forms</span>
+                <div class="d-flex align-items-center gap-2 ms-auto">
+                    <input class="form-control form-control-sm" style="max-width:220px" placeholder="Search case/document..." @bind="_docSearch" @bind:event="oninput" @bind:after="ResetDocPage" />
+                    <TablePager Total="FilteredDocs.Count" Page="_docPage" PageSize="PageSize" PageChanged="p => _docPage = p" />
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead><tr><th>Case</th><th>Document</th><th>Type</th><th>Party</th><th>Captured</th></tr></thead>
+                    <tbody>
+                        @foreach (var d in PagedDocuments)
+                        {
+                            <tr>
+                                <td><span class="chip">@d.S("CaseId")</span></td>
+                                <td class="fw-semibold">@d.S("DocumentName")</td>
+                                <td>@d.S("DocumentTypeName")</td>
+                                <td>@d.S("RecipientOrDonor")</td>
+                                <td class="text-muted">@d.DateStr("CreateDate")</td>
+                            </tr>
+                        }
+                        @if (FilteredDocs.Count == 0)
+                        {
+                            <tr><td colspan="5" class="text-center text-muted py-4">No forms found.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card mt-3">
+    <div class="card-body d-flex align-items-center gap-3">
+        <div class="stat-icon">ðŸ“Ž</div>
+        <div>
+            <div class="fw-semibold">Form templates</div>
+            <div class="text-muted small">
+                In the legacy application forms were uploaded per case through the Upload Documents screen.
+                Use the button above to capture a document against a case and UHID.
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<DocumentTypeRecord> _types = new();
+    private List<Row> _documents = new();
+    private string _typeSearch = "";
+    private string _docSearch = "";
+    private int _docPage = 1;
+    private int _typePage = 1;
+    private const int PageSize = 7;
+    private List<DocumentTypeRecord> FilteredTypes => _types.Where(d =>
+        string.IsNullOrWhiteSpace(_typeSearch)
+        || (d.DocumentName ?? "").Contains(_typeSearch, StringComparison.OrdinalIgnoreCase)
+        || (d.Description ?? "").Contains(_typeSearch, StringComparison.OrdinalIgnoreCase)).ToList();
+    private List<Row> FilteredDocs => _documents.Where(d =>
+        string.IsNullOrWhiteSpace(_docSearch)
+        || d.S("CaseId").Contains(_docSearch, StringComparison.OrdinalIgnoreCase)
+        || d.S("DocumentName").Contains(_docSearch, StringComparison.OrdinalIgnoreCase)
+        || d.S("DocumentTypeName").Contains(_docSearch, StringComparison.OrdinalIgnoreCase)
+        || d.S("RecipientOrDonor").Contains(_docSearch, StringComparison.OrdinalIgnoreCase)).ToList();
+    private List<DocumentTypeRecord> PagedTypes => FilteredTypes.Skip((_typePage - 1) * PageSize).Take(PageSize).ToList();
+    private List<Row> PagedDocuments => FilteredDocs.Skip((_docPage - 1) * PageSize).Take(PageSize).ToList();
+    private void ResetTypePage() => _typePage = 1;
+    private void ResetDocPage() => _docPage = 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _types = await Repo.ListDocumentTypesAsync();
+        _documents = await Repo.ListUploadedDocumentsAsync();
+    }
+}
+

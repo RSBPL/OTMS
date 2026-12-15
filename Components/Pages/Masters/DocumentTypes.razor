@@ -1,0 +1,250 @@
+@page "/masters/document-types"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+@inject ToastService Toasts
+
+<PageTitle>Document Types - OTMS</PageTitle>
+
+<PageHeader Title="Document Types" Subtitle="Add, edit and delete document types used for uploaded documents." />
+
+@if (!string.IsNullOrWhiteSpace(_pageMessage))
+{
+    <div class="alert alert-@_pageMessageTone d-flex align-items-center gap-2 dt-alert" role="alert">
+        <i class="fa @MessageIcon" aria-hidden="true"></i>
+        <span class="flex-grow-1">@_pageMessage</span>
+        <button type="button" class="btn-close" aria-label="Close" @onclick="DismissMessage"></button>
+    </div>
+}
+
+<div class="card mb-3">
+    <div class="card-header">@(_editingId > 0 ? "Edit Document Type" : "Add New Document Type")</div>
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-lg-5">
+                <label class="form-label" for="dtName">Document Name <span class="req-star">*</span></label>
+                <input id="dtName" class="form-control" maxlength="50" placeholder="Enter Document name" @bind="_name" />
+            </div>
+            <div class="col-lg-5">
+                <label class="form-label" for="dtDescription">Description</label>
+                <textarea id="dtDescription" class="form-control" rows="3" placeholder="Write any description here..." @bind="_description"></textarea>
+            </div>
+        </div>
+        <div class="mt-3 d-flex gap-2 justify-content-end">
+            <button type="button" class="btn btn-primary" @onclick="SaveAsync" disabled="@_saving">
+                @(_saving ? "Saving..." : (_editingId > 0 ? "Update" : "Save"))
+            </button>
+            <button type="button" class="btn btn-info" @onclick="CancelAsync" disabled="@_saving">Cancel</button>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center gap-2">
+        <span>Document Types</span>
+        <TablePager Total="_items.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th style="width:80px;">S.No.</th>
+                    <th style="width:30%;">Document Name</th>
+                    <th>Description</th>
+                    <th class="text-end" style="width:130px;">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (var i = 0; i < PagedItems.Count; i++)
+                {
+                    var item = PagedItems[i];
+                    <tr>
+                        <td class="text-muted">@((_page - 1) * PageSize + i + 1)</td>
+                        <td class="fw-semibold">@item.DocumentName</td>
+                        <td class="text-muted">@item.Description</td>
+                        <td class="action-cell text-end">
+                            <button type="button" class="btn btn-icon btn-icon-edit" title="Edit" aria-label="Edit"
+                                    @onclick="() => StartEditAsync(item.DocumentId)">
+                                <i class="bi bi-pencil" aria-hidden="true"></i>
+                            </button>
+                            <button type="button" class="btn btn-icon btn-icon-delete" title="Delete" aria-label="Delete"
+                                    @onclick="() => AskDelete(item)">
+                                <i class="bi bi-trash" aria-hidden="true"></i>
+                            </button>
+                        </td>
+                    </tr>
+                }
+                @if (PagedItems.Count == 0)
+                {
+                    <tr><td colspan="4" class="text-center text-muted py-4">No record(s) found !</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<ConfirmDialog Show="_confirmDelete" Title="Delete Document Type" Message="Do you want to delete ?" OnConfirm="ConfirmDeleteAsync" OnCancel="CancelDelete" />
+
+<style>
+    .dt-alert { border-radius: 9px; font-size: 13px; }
+    .dt-alert .btn-close { font-size: 10px; }
+</style>
+
+@code {
+    private List<DocumentTypeRecord> _items = new();
+    private string _name = "";
+    private string _description = "";
+    private int _editingId;
+    private bool _saving;
+    private string _pageMessage = "";
+    private string _pageMessageTone = "info";
+    private int _page = 1;
+    private const int PageSize = 10;
+    private bool _confirmDelete;
+    private int _deleteId;
+
+    private List<DocumentTypeRecord> PagedItems => _items.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+
+    private string MessageIcon => _pageMessageTone switch
+    {
+        "success" => "fa-check-circle",
+        "warning" => "fa-exclamation-triangle",
+        "danger" => "fa-exclamation-circle",
+        _ => "fa-info-circle"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _items = await Repo.ListDocumentTypesAsync();
+            var pages = Math.Max(1, (int)Math.Ceiling(_items.Count / (double)PageSize));
+            if (_page > pages) _page = pages;
+        }
+        catch (Exception ex)
+        {
+            _items = new List<DocumentTypeRecord>();
+            Toasts.ShowError("Could not load document types: " + ex.Message);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        ShowMessage("", "info");
+        var name = _name.Trim();
+        if (name.Length == 0)
+        {
+            ShowMessage("Document Name is required", "danger");
+            return;
+        }
+        if (_saving) return;
+
+        var description = string.IsNullOrWhiteSpace(_description) ? null : _description.Trim();
+        var action = _editingId > 0 ? "Update" : "Save";
+        _saving = true;
+        try
+        {
+            var result = await Repo.SaveDocumentTypeAsync(action, _editingId, name, description);
+            if (result == "DuplicateInsert" || result == "DuplicateUpdate")
+            {
+                ShowMessage("Document Name already exist", "danger");
+                return;
+            }
+            if (result == "Saved")
+            {
+                ShowMessage("Document Name saved successfully", "success");
+                ClearDetails();
+                await LoadAsync();
+            }
+            else if (result == "Updated")
+            {
+                ShowMessage("Document Name updated successfully", "success");
+                ClearDetails();
+                await LoadAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not save document type: " + ex.Message);
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private Task CancelAsync()
+    {
+        ClearDetails();
+        ShowMessage("", "info");
+        return Task.CompletedTask;
+    }
+
+    private void ClearDetails()
+    {
+        _name = "";
+        _description = "";
+        _editingId = 0;
+    }
+
+    private async Task StartEditAsync(int documentId)
+    {
+        ShowMessage("", "info");
+        try
+        {
+            var row = await Repo.GetDocumentTypeByIdAsync(documentId);
+            if (row is null) return;
+            _name = row.S("DocumentName").Trim();
+            _description = row.S("Description").Trim();
+            _editingId = documentId;
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not load document type: " + ex.Message);
+        }
+    }
+
+    private void AskDelete(DocumentTypeRecord item)
+    {
+        _deleteId = item.DocumentId;
+        _confirmDelete = true;
+    }
+
+    private void CancelDelete()
+    {
+        _confirmDelete = false;
+        _deleteId = 0;
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        try
+        {
+            var result = await Repo.DeleteDocumentTypeAsync(_deleteId);
+            _confirmDelete = false;
+            if (result > 0)
+            {
+                ShowMessage("Document Type deleted successfully", "success");
+                await LoadAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _confirmDelete = false;
+            Toasts.ShowError("Could not delete document type: " + ex.Message);
+        }
+    }
+
+    private void DismissMessage() => ShowMessage("", "info");
+
+    private void ShowMessage(string message, string tone)
+    {
+        _pageMessage = message;
+        _pageMessageTone = tone;
+    }
+}

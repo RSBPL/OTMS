@@ -1,0 +1,359 @@
+@page "/admin/devices"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+@inject ToastService Toasts
+
+<PageTitle>Add Device - OTMS</PageTitle>
+
+<PageHeader Title="Add Device" Subtitle="Register biometric devices/nodes used by OTMS (same flow as legacy Add Device).">
+    <Actions>
+        <button class="btn btn-accent" @onclick="StartAdd">+ Add device</button>
+    </Actions>
+</PageHeader>
+
+@if (_showForm)
+{
+    <div class="card mb-3">
+        <div class="card-header">@(_isNew ? "New device" : $"Edit device - {_nodeId}")</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-2">
+                    <label class="form-label">Device / Node ID <span class="req-star">*</span></label>
+                    <select class="form-select" value="@_nodeId" @onchange="OnNodeIdChanged" disabled="@(!_isNew)">
+                        <option value="">-- Select --</option>
+                        @foreach (var id in _nodeIdOptions)
+                        {
+                            <option value="@id">@id</option>
+                        }
+                    </select>
+                    @if (!string.IsNullOrWhiteSpace(_maxDeviceHint))
+                    {
+                        <div class="small text-muted mt-1">@_maxDeviceHint</div>
+                    }
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Device name <span class="req-star">*</span></label>
+                    <input class="form-control" @bind="_nodeName" maxlength="50" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Mode</label>
+                    <select class="form-select" @bind="_mode">
+                        <option value="N/A">N/A</option>
+                        <option value="IN">IN</option>
+                        <option value="OUT">OUT</option>
+                        <option value="REG">REG</option>
+                        <option value="LAB">LAB (PRE-REGISTRATION)</option>
+                        <option value="AUTH">AUTH</option>
+                        <option value="OT">OT</option>
+                        <option value="DOC">DOCUMENT VERIFICATION</option>
+                        <option value="CON">COUNCELLING</option>
+                        <option value="LABT">LAB TESTING</option>
+                        <option value="ADM">ADMISSION</option>
+                        <option value="IN/OUT">IN/OUT</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">TCP/IP Port</label>
+                    <input class="form-control" @bind="_port" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">IP address</label>
+                    <input class="form-control" @bind="_ip" placeholder="e.g. 192.168.1.10" />
+                </div>
+
+                @if (_admsEnabled)
+                {
+                    <div class="col-md-4">
+                        <label class="form-label">Serial no. source</label>
+                        <select class="form-select" value="@_serialFilter" @onchange="OnSerialFilterChanged">
+                            <option value="ALL">Fill All SerialNos</option>
+                            <option value="NOT">Fill Not Register SerialNos</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Device serial no.</label>
+                        <select class="form-select" @bind="_serialNo">
+                            <option value="">-- Select --</option>
+                            @foreach (var s in _serialNos)
+                            {
+                                <option value="@s.S("sn")">@s.S("device")</option>
+                            }
+                        </select>
+                    </div>
+                }
+                else
+                {
+                    <div class="col-md-3">
+                        <label class="form-label">Serial no.</label>
+                        <input class="form-control" @bind="_serialNo" />
+                    </div>
+                }
+
+                <div class="col-md-2">
+                    <label class="form-label">Status <span class="req-star">*</span></label>
+                    <select class="form-select" @bind="_status">
+                        <option value="">Select</option>
+                        <option value="1">YES (Active)</option>
+                        <option value="0">NO (Inactive)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="mt-3 d-flex gap-2 justify-content-end">
+                <button class="btn btn-primary" @onclick="SaveAsync" disabled="@_saving">@(_saving ? "Saving..." : "Save")</button>
+                <button class="btn btn-outline-secondary" @onclick="ClearForm">Clear</button>
+                <button class="btn btn-outline-secondary" @onclick="() => _showForm = false">Cancel</button>
+            </div>
+        </div>
+    </div>
+}
+
+<div class="card">
+    <div class="table-toolbar">
+        <input class="form-control" placeholder="Search node, name, IP or serial..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
+        <TablePager Total="Filtered.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr><th>Node ID</th><th>Node name</th><th>Mode</th><th>IP</th><th>Serial</th><th>Status</th><th class="text-end">Actions</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var d in Paged)
+                {
+                    <tr>
+                        <td><span class="chip">@d.S("NodeID")</span></td>
+                        <td class="fw-semibold">@d.S("NodeName")</td>
+                        <td>@d.S("Mode")</td>
+                        <td>@d.S("IP")</td>
+                        <td>@(string.IsNullOrWhiteSpace(d.S("SerialNo")) ? d.S("ConnectTo") : d.S("SerialNo"))</td>
+                        <td><StatusBadge Status="@(d.S("NStatus") == "1" ? "Active" : "Inactive")" /></td>
+                        <td class="action-cell text-end">
+                            <button type="button" class="btn btn-icon btn-icon-edit" data-bs-toggle="tooltip" data-bs-title="Edit" title="Edit" aria-label="Edit" @onclick="() => StartEdit(d)"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+                            <button type="button" class="btn btn-icon btn-icon-delete" data-bs-toggle="tooltip" data-bs-title="Delete" title="Delete" aria-label="Delete" @onclick="() => AskDelete(d)"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                        </td>
+                    </tr>
+                }
+                @if (Filtered.Count == 0)
+                {
+                    <tr><td colspan="7" class="text-center text-muted py-4">No devices found.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<ConfirmDialog Show="_confirmDelete" Title="Delete Device" Message="@($"Are you sure you want to delete device '{_deleteName}' ({_deleteCode})?")" OnConfirm="ConfirmDeleteAsync" OnCancel="CancelDelete" />
+
+@code {
+    private List<Row> _items = new();
+    private List<Row> _serialNos = new();
+    private List<string> _nodeIdOptions = Enumerable.Range(1, 500).Select(i => i.ToString()).ToList();
+    private string _search = "";
+    private int _page = 1;
+    private const int PageSize = 7;
+    private bool _showForm;
+    private bool _isNew;
+    private bool _saving;
+    private bool _admsEnabled;
+
+    private string _nodeId = "";
+    private string _nodeName = "";
+    private string _mode = "N/A";
+    private string _port = "4370";
+    private string _ip = "0.0.0.0";
+    private string _serialNo = "";
+    private string _status = "";
+    private string _serialFilter = "ALL";
+    private string _maxDeviceHint = "";
+
+    private bool _confirmDelete;
+    private string _deleteCode = "";
+    private string _deleteName = "";
+
+    private List<Row> Filtered => _items.Where(d =>
+        string.IsNullOrWhiteSpace(_search)
+        || d.S("NodeID").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || d.S("NodeName").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || d.S("Mode").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || d.S("IP").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || d.S("SerialNo").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || d.S("ConnectTo").Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+    private List<Row> Paged => Filtered.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+    private void ResetPage() => _page = 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _admsEnabled = Repo.IsAdmsEnabled();
+        await LoadAsync();
+        await RefreshMaxHintAsync();
+    }
+
+    private async Task LoadAsync() => _items = await Repo.ListActiveNodesAsync();
+
+    private async Task RefreshMaxHintAsync()
+    {
+        try
+        {
+            var next = await Repo.GetNextDeviceNodeIdAsync();
+            _maxDeviceHint = $"(Available ID: {next})";
+        }
+        catch { _maxDeviceHint = ""; }
+    }
+
+    private async Task LoadSerialNosAsync()
+    {
+        if (!_admsEnabled) { _serialNos = new(); return; }
+        try { _serialNos = await Repo.ListAdmsSerialNosAsync(_serialFilter); }
+        catch { _serialNos = new(); }
+    }
+
+    private async Task StartAdd()
+    {
+        _showForm = true;
+        _isNew = true;
+        _nodeName = "";
+        _mode = "N/A";
+        _port = "4370";
+        _ip = "0.0.0.0";
+        _serialNo = "";
+        _status = "";
+        _serialFilter = "ALL";
+        try { _nodeId = await Repo.GetNextDeviceNodeIdAsync(); }
+        catch { _nodeId = ""; }
+        await LoadSerialNosAsync();
+        await RefreshMaxHintAsync();
+    }
+
+    private async Task StartEdit(Row d)
+    {
+        _showForm = true;
+        _isNew = false;
+        _nodeId = d.S("NodeID");
+        _nodeName = d.S("NodeName");
+        _mode = string.IsNullOrWhiteSpace(d.S("Mode")) ? "N/A" : d.S("Mode");
+        _port = string.IsNullOrWhiteSpace(d.S("HexD")) ? "4370" : d.S("HexD");
+        _ip = string.IsNullOrWhiteSpace(d.S("IP")) ? "0.0.0.0" : d.S("IP");
+        _serialNo = string.IsNullOrWhiteSpace(d.S("SerialNo")) ? d.S("ConnectTo") : d.S("SerialNo");
+        _status = d.S("NStatus") == "0" ? "0" : "1";
+        _serialFilter = "ALL";
+        await LoadSerialNosAsync();
+        // ensure current serial appears in list when editing
+        if (_admsEnabled && !string.IsNullOrWhiteSpace(_serialNo) && !_serialNos.Any(x => string.Equals(x.S("sn"), _serialNo, StringComparison.OrdinalIgnoreCase)))
+        {
+            _serialNos.Insert(0, new Row { ["sn"] = _serialNo, ["device"] = _serialNo });
+        }
+    }
+
+    private async Task OnNodeIdChanged(ChangeEventArgs e)
+    {
+        _nodeId = e.Value?.ToString() ?? "";
+        if (string.IsNullOrWhiteSpace(_nodeId)) return;
+        var existing = _items.FirstOrDefault(x => x.S("NodeID") == _nodeId);
+        if (existing != null)
+        {
+            // same as old behavior: selecting existing device id loads its details
+            _isNew = false;
+            _nodeName = existing.S("NodeName");
+            _mode = string.IsNullOrWhiteSpace(existing.S("Mode")) ? "N/A" : existing.S("Mode");
+            _port = string.IsNullOrWhiteSpace(existing.S("HexD")) ? "4370" : existing.S("HexD");
+            _ip = string.IsNullOrWhiteSpace(existing.S("IP")) ? "0.0.0.0" : existing.S("IP");
+            _serialNo = string.IsNullOrWhiteSpace(existing.S("SerialNo")) ? existing.S("ConnectTo") : existing.S("SerialNo");
+            _status = existing.S("NStatus") == "0" ? "0" : "1";
+            _serialFilter = "ALL";
+            await LoadSerialNosAsync();
+            if (_admsEnabled && !string.IsNullOrWhiteSpace(_serialNo) && !_serialNos.Any(x => string.Equals(x.S("sn"), _serialNo, StringComparison.OrdinalIgnoreCase)))
+                _serialNos.Insert(0, new Row { ["sn"] = _serialNo, ["device"] = _serialNo });
+        }
+        else
+        {
+            _isNew = true;
+        }
+    }
+
+    private async Task OnSerialFilterChanged(ChangeEventArgs e)
+    {
+        _serialFilter = e.Value?.ToString() ?? "ALL";
+        var keep = _serialNo;
+        await LoadSerialNosAsync();
+        if (!string.IsNullOrWhiteSpace(keep) && !_serialNos.Any(x => string.Equals(x.S("sn"), keep, StringComparison.OrdinalIgnoreCase)))
+        {
+            _serialNos.Insert(0, new Row { ["sn"] = keep, ["device"] = keep });
+            _serialNo = keep;
+        }
+    }
+
+    private async Task ClearForm()
+    {
+        _nodeName = "";
+        _mode = "N/A";
+        _port = "4370";
+        _ip = "0.0.0.0";
+        _serialNo = "";
+        _status = "";
+        _serialFilter = "ALL";
+        _isNew = true;
+        try { _nodeId = await Repo.GetNextDeviceNodeIdAsync(); } catch { _nodeId = ""; }
+        await LoadSerialNosAsync();
+        await RefreshMaxHintAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_nodeId))
+        {
+            Toasts.ShowError("Please select Device/Node ID.");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_nodeName))
+        {
+            Toasts.ShowError("Please enter device name.");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_status))
+        {
+            Toasts.ShowError("Please select device status.");
+            return;
+        }
+        try
+        {
+            _saving = true;
+            await Repo.SaveDeviceAsync(_nodeId.Trim(), _nodeName.Trim(), _status, _port?.Trim(), _serialNo?.Trim(), _ip?.Trim(), _mode?.Trim(), _isNew);
+            Toasts.ShowSuccess(_isNew ? "Device saved successfully." : "Device updated successfully.");
+            _showForm = false;
+            await LoadAsync();
+            await RefreshMaxHintAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not save device: " + ex.Message);
+        }
+        finally { _saving = false; }
+    }
+
+    private void AskDelete(Row d)
+    {
+        _deleteCode = d.S("NodeID");
+        _deleteName = d.S("NodeName");
+        _confirmDelete = true;
+    }
+
+    private void CancelDelete() { _confirmDelete = false; _deleteCode = ""; _deleteName = ""; }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        try
+        {
+            await Repo.DeleteDeviceAsync(_deleteCode);
+            _confirmDelete = false;
+            Toasts.ShowSuccess($"Device '{_deleteCode}' deleted.");
+            await LoadAsync();
+            await RefreshMaxHintAsync();
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not delete device: " + ex.Message);
+        }
+    }
+}

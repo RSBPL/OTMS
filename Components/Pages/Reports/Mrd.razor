@@ -1,0 +1,108 @@
+@page "/reports/mrd"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject OtmsRepository Repo
+
+<PageTitle>MRD Data - OTMS</PageTitle>
+
+<PageHeader Title="MRD Data" Subtitle="Medical records department summary of registrations and organ allocations.">
+    <Actions>
+        <a class="btn btn-outline-primary" href="/reports/search">Case search</a>
+    </Actions>
+</PageHeader>
+
+<div class="row g-3">
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">Allocations by body part</div>
+            <div class="card-body">
+                @foreach (var b in _bodyParts)
+                {
+                    var cnt = b.I("Cnt");
+                    var pct = MaxBody == 0 ? 0 : (int)Math.Round(cnt * 100.0 / MaxBody);
+                    <div class="bar-row">
+                        <span>@b.S("BodyPart")</span>
+                        <span class="bar-track"><span class="bar-fill" style="width:@(pct)%"></span></span>
+                        <span class="bar-value">@cnt</span>
+                    </div>
+                }
+                @if (_bodyParts.Count == 0)
+                {
+                    <div class="text-muted">No allocation data.</div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">Recipients by gender</div>
+            <div class="card-body">
+                @foreach (var g in _genders)
+                {
+                    var cnt = g.I("Cnt");
+                    var pct = MaxGender == 0 ? 0 : (int)Math.Round(cnt * 100.0 / MaxGender);
+                    <div class="bar-row">
+                        <span>@g.S("Gender")</span>
+                        <span class="bar-track"><span class="bar-fill" style="width:@(pct)%"></span></span>
+                        <span class="bar-value">@cnt</span>
+                    </div>
+                }
+                @if (_genders.Count == 0)
+                {
+                    <div class="text-muted">No recipient data.</div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center gap-2"><span>Registrations by month</span><TablePager Total="_months.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" /></div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead><tr><th>Month</th><th>Registrations</th><th style="width:45%">Share</th></tr></thead>
+                    <tbody>
+                        @foreach (var m in PagedMonths)
+                        {
+                            var cnt = m.I("Cnt");
+                            var pct = MaxMonth == 0 ? 0 : (int)Math.Round(cnt * 100.0 / MaxMonth);
+                            <tr>
+                                <td class="fw-semibold">@m.S("MonthLabel")</td>
+                                <td>@cnt</td>
+                                <td>
+                                    <span class="bar-track d-block"><span class="bar-fill d-block" style="width:@(pct)%"></span></span>
+                                </td>
+                            </tr>
+                        }
+                        @if (_months.Count == 0)
+                        {
+                            <tr><td colspan="3" class="text-center text-muted py-4">No registrations.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<Row> _bodyParts = new();
+    private List<Row> _genders = new();
+    private List<Row> _months = new();
+    private int _page = 1;
+    private const int PageSize = 7;
+    private List<Row> PagedMonths => _months.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+    private int MaxBody, MaxGender, MaxMonth;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _bodyParts = await Repo.MrdByBodyPartAsync();
+        _genders = await Repo.MrdByGenderAsync();
+        _months = await Repo.MonthlyRegistrationsAsync();
+        MaxBody = _bodyParts.Count == 0 ? 0 : _bodyParts.Max(x => x.I("Cnt"));
+        MaxGender = _genders.Count == 0 ? 0 : _genders.Max(x => x.I("Cnt"));
+        MaxMonth = _months.Count == 0 ? 0 : _months.Max(x => x.I("Cnt"));
+    }
+}
+
