@@ -5,9 +5,9 @@ public sealed record UserRecord(string UsrName, string PsWord, string U_Code, st
     public string Role => (L_Code ?? string.Empty).Trim();
 }
 
-public sealed record UnitRecord(string U_Code, string? U_Name, string? U_Add, string? U_Phone, string? U_Email, string? U_Fax);
+public sealed record UnitRecord(string U_Code, string? U_Name, string? U_Add, string? U_Phone, string? U_Email, string? U_Fax, string? U_FaceIdprifix = null, string? U_FaceIdFormat = null, string? U_UhidPrefix = null);
 
-public sealed record RoleRecord(long Code, string? RoleDescription);
+public sealed record RoleRecord(long Code, string? RoleDescription, string? UnitCode = null);
 
 public sealed record MenuRecord(string MenuCode, string? MenuDescription, string? URL, int? SEQUENCE);
 
@@ -31,6 +31,10 @@ public sealed record MenuNode(string Code, string Name, string Url, string Route
 }
 
 public sealed record CurrentUser(string UserName, string Role, string Unit, string RoleDisplay, string UnitName);
+
+public sealed record PlatformAdminInfo(string AdminId, bool HasCredential);
+
+public sealed record PlatformAdminRow(string AdminId, string Role, bool IsPrimary);
 
 public sealed record WitnessInput(string Name, string Relationship, string MobileNo, string IdNo);
 

@@ -3,6 +3,7 @@
 @attribute [Authorize]
 @rendermode InteractiveServer
 @inject OtmsRepository Repo
+@inject UnitAccessService Units
 
 <PageTitle>Search Reports - OTMS</PageTitle>
 
@@ -11,6 +12,8 @@
         <a class="btn btn-outline-primary" href="/reports/mrd">MRD summary</a>
     </Actions>
 </PageHeader>
+
+<UnitFilter OnChanged="OnUnitChangedAsync" />
 
 <div class="card mb-3">
     <div class="card-body">
@@ -103,13 +106,26 @@
     private const int PageSize = 7;
     private List<Row> Paged => _results.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
 
+    protected override async Task OnInitializedAsync()
+    {
+        await Units.EnsureLoadedAsync();
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        _page = 1;
+        if (_searched) await SearchAsync();
+        else _results = new();
+    }
+
     private async Task SearchAsync()
     {
         try
         {
             _loading = true;
-            _results = await Repo.SearchCasesAsync(_caseId.Trim(), _name.Trim(), _from, _to);
+            _results = await Repo.SearchCasesAsync(_caseId.Trim(), _name.Trim(), _from, _to, Units.SelectedUnit);
             _searched = true;
+            _page = 1;
         }
         finally
         {

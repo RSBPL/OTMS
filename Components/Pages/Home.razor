@@ -4,6 +4,7 @@
 @inject ToastService Toasts
 @inject IJSRuntime JS
 @inject IConfiguration Config
+@inject UnitAccessService Units
 @using System.Text.Json
 @implements IDisposable
 
@@ -19,6 +20,8 @@
         <a class="btn btn-outline-primary" href="/operation/registration-list"><i class="fa fa-list me-1"></i> Registrations</a>
     </div>
 </div>
+
+<UnitFilter OnChanged="OnUnitChangedAsync" />
 
 @if (_counts is null && _countsError is null)
 {
@@ -362,6 +365,14 @@ else
     protected override async Task OnInitializedAsync()
     {
         _dotNetRef = DotNetObjectReference.Create(this);
+        await Units.EnsureLoadedAsync();
+        await LoadAllAsync();
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        _recentPage = 1;
+        ClosePatientModal();
         await LoadAllAsync();
     }
 
@@ -371,9 +382,10 @@ else
         _countsError = null;
         try
         {
-            _counts = await Repo.DashboardCountsAsync();
-            _recent = await Repo.RecentRecipientsAsync(20);
-            _bodyParts = await Repo.BodyPartSummaryAsync();
+            var unit = Units.SelectedUnit;
+            _counts = await Repo.DashboardCountsAsync(unit);
+            _recent = await Repo.RecentRecipientsAsync(20, unit);
+            _bodyParts = await Repo.BodyPartSummaryAsync(unit);
             _maxBody = _bodyParts.Count == 0 ? 0 : _bodyParts.Max(r => r.I("Cnt"));
             _bodyPartNames = _bodyParts.Select(r => r.S("BodyPart")).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct().ToList();
             await LoadChartAsync();
@@ -395,9 +407,10 @@ else
         _chartError = null;
         try
         {
-            var rows = await Repo.DashboardChartDataAsync(_chartType, _year, _month);
+            var unit = Units.SelectedUnit;
+            var rows = await Repo.DashboardChartDataAsync(_chartType, _year, _month, unit);
             _chartRows = rows;
-            _chartDataJson = await Repo.GetDashboardChartJsonAsync(_chartType, _year, _month);
+            _chartDataJson = await Repo.GetDashboardChartJsonAsync(_chartType, _year, _month, unit);
         }
         catch (Exception ex)
         {
@@ -507,7 +520,7 @@ else
         _patientRows = new();
         try
         {
-            var json = await Repo.GetTransplantSummaryJsonAsync(_year, _modalMonthKey, _modalBodyPart);
+            var json = await Repo.GetTransplantSummaryJsonAsync(_year, _modalMonthKey, _modalBodyPart, Units.SelectedUnit);
             using var doc = JsonDocument.Parse(json ?? "[]");
             if (doc.RootElement.ValueKind == JsonValueKind.Array)
             {

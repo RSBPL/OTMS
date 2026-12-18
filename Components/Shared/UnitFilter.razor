@@ -1,0 +1,49 @@
+@inject UnitAccessService Units
+
+@if (Units.AuthorizedUnits.Count > 0)
+{
+    <div class="@(Bare ? Class : "unit-filter-bar " + Class)">
+        <label class="unit-filter-label" for="@_filterId">
+            <i class="bi bi-building" aria-hidden="true"></i>
+            <span>Unit</span>
+        </label>
+        @if (Units.HasMultipleUnits)
+        {
+            <select id="@_filterId" class="form-select form-select-sm unit-filter-select"
+                    value="@Units.SelectedUnit" @onchange="OnUnitChangedAsync" aria-label="Select unit">
+                @foreach (var unit in Units.AuthorizedUnits)
+                {
+                    <option value="@unit.Code" selected="@(string.Equals(unit.Code, Units.SelectedUnit, StringComparison.OrdinalIgnoreCase))">@unit.Label</option>
+                }
+            </select>
+        }
+        else
+        {
+            <select id="@_filterId" class="form-select form-select-sm unit-filter-select" aria-label="Selected unit">
+                <option value="@Units.SelectedUnit" selected>@(Units.SelectedUnitInfo?.Label ?? Units.SelectedUnit)</option>
+            </select>
+            <span class="unit-filter-note">Your authorised unit</span>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public EventCallback<string> OnChanged { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public bool Bare { get; set; }
+
+    private readonly string _filterId = "unitFilter_" + Guid.NewGuid().ToString("N")[..8];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Units.EnsureLoadedAsync();
+    }
+
+    private async Task OnUnitChangedAsync(ChangeEventArgs e)
+    {
+        var code = Convert.ToString(e.Value) ?? string.Empty;
+        Units.SelectUnit(code);
+        if (OnChanged.HasDelegate)
+            await OnChanged.InvokeAsync(Units.SelectedUnit);
+    }
+}

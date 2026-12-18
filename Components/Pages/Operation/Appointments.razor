@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @rendermode InteractiveServer
 @inject OtmsRepository Repo
+@inject UnitAccessService Units
 
 <PageTitle>Appointments - OTMS</PageTitle>
 
@@ -11,6 +12,8 @@
         <a class="btn btn-outline-primary" href="/operation/registration">Registration</a>
     </Actions>
 </PageHeader>
+
+<UnitFilter OnChanged="OnUnitChangedAsync" />
 
 <div class="card">
     <div class="table-toolbar">
@@ -66,6 +69,18 @@
     private List<Row> Paged => Filtered.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
     private void ResetPage() => _page = 1;
 
-    protected override async Task OnInitializedAsync() => _items = await Repo.ListAppointmentsAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        await Units.EnsureLoadedAsync();
+        await LoadAsync();
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => _items = await Repo.ListAppointmentsAsync("", Units.SelectedUnit);
 }
 

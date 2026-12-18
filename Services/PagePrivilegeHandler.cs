@@ -25,6 +25,7 @@ public sealed class PagePrivilegeHandler : AuthorizationHandler<PagePrivilegeReq
             return;
 
         var role = context.User.FindFirst("Role")?.Value ?? string.Empty;
+        var unit = context.User.FindFirst("Unit")?.Value ?? string.Empty;
 
         if (context.Resource is HttpContext httpContext)
         {
@@ -41,15 +42,15 @@ public sealed class PagePrivilegeHandler : AuthorizationHandler<PagePrivilegeReq
 
             if (path.StartsWith("/api/pre-registration/photo/", StringComparison.OrdinalIgnoreCase))
             {
-                if (await _menuService.IsRouteAllowedAsync(role, "/operation/pre-registration-verification")
-                    || await _menuService.IsRouteAllowedAsync(role, "/operation/authorisation"))
+                if (await _menuService.IsRouteAllowedAsync(role, "/operation/pre-registration-verification", unit)
+                    || await _menuService.IsRouteAllowedAsync(role, "/operation/authorisation", unit))
                 {
                     context.Succeed(requirement);
                 }
                 return;
             }
 
-            if (await _menuService.IsRouteAllowedAsync(role, path))
+            if (await _menuService.IsRouteAllowedAsync(role, path, unit))
                 context.Succeed(requirement);
 
             return;
@@ -60,7 +61,7 @@ public sealed class PagePrivilegeHandler : AuthorizationHandler<PagePrivilegeReq
             var routeAttrs = routeData.PageType.GetCustomAttributes<RouteAttribute>(inherit: false);
             foreach (var attr in routeAttrs)
             {
-                if (await _menuService.IsRouteAllowedAsync(role, attr.Template))
+                if (await _menuService.IsRouteAllowedAsync(role, attr.Template, unit))
                 {
                     context.Succeed(requirement);
                     return;

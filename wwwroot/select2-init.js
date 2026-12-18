@@ -53,14 +53,19 @@
     return count;
   }
 
+  var lastSelectValues = new WeakMap();
   function refresh() {
     if (!hasJq()) return;
     init(document);
     var $ = window.jQuery;
     allSelects(document).forEach(function (el) {
-      if ($(el).data('select2')) {
-        try { $(el).trigger('change.select2'); } catch (_) { }
-      }
+      if (!$(el).data('select2')) return;
+      // Only refresh Select2 when the underlying value changed.
+      // Re-triggering on every mutation caused Blazor change handlers to fire
+      // repeatedly and made pages blink.
+      if (lastSelectValues.get(el) === el.value) return;
+      lastSelectValues.set(el, el.value);
+      try { $(el).trigger('change.select2'); } catch (_) { }
     });
   }
 
@@ -131,7 +136,7 @@
   window.otmsForm = { focus: focusField };
 
   var t = null;
-  function schedule() { clearTimeout(t); t = setTimeout(refresh, 60); }
+  function schedule() { clearTimeout(t); t = setTimeout(refresh, 200); }
 
   function boot() {
     init(document);

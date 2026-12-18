@@ -3,6 +3,7 @@
 @rendermode InteractiveServer
 @inject OtmsRepository Repo
 @inject ToastService Toasts
+@inject UnitAccessService Units
 
 <PageTitle>Existing registration cases - OTMS</PageTitle>
 
@@ -16,12 +17,12 @@
     </Actions>
 </PageHeader>
 
+<UnitFilter OnChanged="OnUnitChangedAsync" />
 
 <div class="card mb-3">
     <div class="table-toolbar">
         <input class="form-control" placeholder="Search case, recipient or UHIDâ€¦" @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
         <button class="btn btn-outline-primary" @onclick="LoadAsync">Refresh</button>
-        <TablePager Page="_page" Total="Filtered.Count" PageChanged="OnPageChanged" />
     </div>
     <div class="table-responsive">
         <table class="table table-hover align-middle">
@@ -54,6 +55,9 @@
                 }
             </tbody>
         </table>
+    </div>
+    <div class="p-3 border-top">
+        <TablePager Page="_page" Total="Filtered.Count" PageChanged="OnPageChanged" />
     </div>
 </div>
 
@@ -162,13 +166,24 @@
         _page = Math.Max(1, page);
     }
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        await Units.EnsureLoadedAsync();
+        await LoadAsync();
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        _selected = null;
+        _page = 1;
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
         try
         {
-            _items = await Repo.ListRegistrationCasesAsync();
+            _items = await Repo.ListRegistrationCasesAsync("", Units.SelectedUnit);
             if (_page > Math.Max(1, (int)Math.Ceiling(Filtered.Count / (double)PageSize)))
                 _page = 1;
         }

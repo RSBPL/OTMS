@@ -3,6 +3,7 @@
 @rendermode InteractiveServer
 @inject OtmsRepository Repo
 @inject ToastService Toasts
+@inject UnitAccessService Units
 
 <PageTitle>Map Devices With Locations - OTMS</PageTitle>
 
@@ -73,14 +74,16 @@
 <div class="card">
     <div class="table-toolbar">
         <select class="form-select" style="max-width:260px;" value="@_filterUnit" @onchange="OnFilterChanged">
-            <option value="All">All units</option>
+            @if (Units.HasMultipleUnits)
+            {
+                <option value="All">All units</option>
+            }
             @foreach (var u in _units)
             {
-                <option value="@u.S("U_Code")">@u.S("U_Name")</option>
+                <option value="@u.S("U_Code")">@u.S("U_Name") (@u.S("U_Code"))</option>
             }
         </select>
         <input class="form-control" placeholder="Search node, unit, IP..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
-        <TablePager Total="Filtered.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
     </div>
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
@@ -107,6 +110,9 @@
                 }
             </tbody>
         </table>
+    </div>
+    <div class="p-3 border-top">
+        <TablePager Total="Filtered.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
     </div>
 </div>
 
@@ -142,7 +148,11 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _units = await Repo.ListUnitsAsyncRows();
+        await Units.EnsureLoadedAsync();
+        _units = (await Repo.ListUnitsAsyncRows())
+            .Where(u => Units.IsUnitAllowed(u.S("U_Code")))
+            .ToList();
+        _filterUnit = Units.HasMultipleUnits ? "All" : Units.SelectedUnit;
         _nodes = await Repo.ListActiveNodesAsync();
         await LoadMappingsAsync();
     }

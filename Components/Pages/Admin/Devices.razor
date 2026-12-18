@@ -3,6 +3,7 @@
 @rendermode InteractiveServer
 @inject OtmsRepository Repo
 @inject ToastService Toasts
+@inject UnitAccessService Units
 
 <PageTitle>Add Device - OTMS</PageTitle>
 
@@ -18,6 +19,16 @@
         <div class="card-header">@(_isNew ? "New device" : $"Edit device - {_nodeId}")</div>
         <div class="card-body">
             <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label">Unit <span class="req-star">*</span></label>
+                    <select class="form-select" @bind="_unitCode">
+                        <option value="">Select unit</option>
+                        @foreach (var u in _units)
+                        {
+                            <option value="@u.S("U_Code")">@u.S("U_Name") (@u.S("U_Code"))</option>
+                        }
+                    </select>
+                </div>
                 <div class="col-md-2">
                     <label class="form-label">Device / Node ID <span class="req-star">*</span></label>
                     <select class="form-select" value="@_nodeId" @onchange="OnNodeIdChanged" disabled="@(!_isNew)">
@@ -112,12 +123,11 @@
 <div class="card">
     <div class="table-toolbar">
         <input class="form-control" placeholder="Search node, name, IP or serial..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
-        <TablePager Total="Filtered.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
     </div>
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
             <thead>
-                <tr><th>Node ID</th><th>Node name</th><th>Mode</th><th>IP</th><th>Serial</th><th>Status</th><th class="text-end">Actions</th></tr>
+                <tr><th>Node ID</th><th>Node name</th><th>Unit</th><th>Mode</th><th>IP</th><th>Serial</th><th>Status</th><th class="text-end">Actions</th></tr>
             </thead>
             <tbody>
                 @foreach (var d in Paged)
@@ -125,6 +135,7 @@
                     <tr>
                         <td><span class="chip">@d.S("NodeID")</span></td>
                         <td class="fw-semibold">@d.S("NodeName")</td>
+                        <td>@UnitLabel(d.S("UnitCode"))</td>
                         <td>@d.S("Mode")</td>
                         <td>@d.S("IP")</td>
                         <td>@(string.IsNullOrWhiteSpace(d.S("SerialNo")) ? d.S("ConnectTo") : d.S("SerialNo"))</td>
@@ -137,10 +148,13 @@
                 }
                 @if (Filtered.Count == 0)
                 {
-                    <tr><td colspan="7" class="text-center text-muted py-4">No devices found.</td></tr>
+                    <tr><td colspan="8" class="text-center text-muted py-4">No devices found.</td></tr>
                 }
             </tbody>
         </table>
+    </div>
+    <div class="p-3 border-top">
+        <TablePager Total="Filtered.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
     </div>
 </div>
 
@@ -148,6 +162,7 @@
 
 @code {
     private List<Row> _items = new();
+    private List<Row> _units = new();
     private List<Row> _serialNos = new();
     private List<string> _nodeIdOptions = Enumerable.Range(1, 500).Select(i => i.ToString()).ToList();
     private string _search = "";
@@ -159,6 +174,7 @@
     private bool _admsEnabled;
 
     private string _nodeId = "";
+    private string _unitCode = "";
     private string _nodeName = "";
     private string _mode = "N/A";
     private string _port = "4370";
@@ -172,19 +188,42 @@
     private string _deleteCode = "";
     private string _deleteName = "";
 
+    private bool MatchesSelectedUnit(string unitCode)
+    {
+        var code = (unitCode ?? string.Empty).Trim();
+        // Legacy devices with no unit stays visible so an admin can edit and assign a unit.
+        if (code.Length == 0) return true;
+        if (string.IsNullOrWhiteSpace(Units.SelectedUnit)) return true;
+        return string.Equals(code, Units.SelectedUnit, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string UnitLabel(string? unitCode)
+    {
+        var code = (unitCode ?? string.Empty).Trim();
+        if (code.Length == 0) return "Unassigned";
+        var unit = _units.FirstOrDefault(u => string.Equals(u.S("U_Code"), code, StringComparison.OrdinalIgnoreCase));
+        return unit == null ? code : $"{unit.S("U_Name")} ({code})";
+    }
+
     private List<Row> Filtered => _items.Where(d =>
-        string.IsNullOrWhiteSpace(_search)
+        (string.IsNullOrWhiteSpace(_search)
         || d.S("NodeID").Contains(_search, StringComparison.OrdinalIgnoreCase)
         || d.S("NodeName").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || UnitLabel(d.S("UnitCode")).Contains(_search, StringComparison.OrdinalIgnoreCase)
         || d.S("Mode").Contains(_search, StringComparison.OrdinalIgnoreCase)
         || d.S("IP").Contains(_search, StringComparison.OrdinalIgnoreCase)
         || d.S("SerialNo").Contains(_search, StringComparison.OrdinalIgnoreCase)
-        || d.S("ConnectTo").Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+        || d.S("ConnectTo").Contains(_search, StringComparison.OrdinalIgnoreCase))).ToList();
     private List<Row> Paged => Filtered.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
     private void ResetPage() => _page = 1;
+    private void OnUnitChanged(string _) => _page = 1;
 
     protected override async Task OnInitializedAsync()
     {
+        await Units.EnsureLoadedAsync();
+        _units = (await Repo.ListUnitsAsyncRows())
+            .Where(u => Units.IsUnitAllowed(u.S("U_Code")))
+            .ToList();
         _admsEnabled = Repo.IsAdmsEnabled();
         await LoadAsync();
         await RefreshMaxHintAsync();
@@ -213,6 +252,7 @@
     {
         _showForm = true;
         _isNew = true;
+        _unitCode = Units.IsUnitAllowed(Units.SelectedUnit) ? Units.SelectedUnit : (_units.FirstOrDefault()?.S("U_Code") ?? "");
         _nodeName = "";
         _mode = "N/A";
         _port = "4370";
@@ -231,6 +271,7 @@
         _showForm = true;
         _isNew = false;
         _nodeId = d.S("NodeID");
+        _unitCode = string.IsNullOrWhiteSpace(d.S("UnitCode")) ? Units.SelectedUnit : d.S("UnitCode");
         _nodeName = d.S("NodeName");
         _mode = string.IsNullOrWhiteSpace(d.S("Mode")) ? "N/A" : d.S("Mode");
         _port = string.IsNullOrWhiteSpace(d.S("HexD")) ? "4370" : d.S("HexD");
@@ -255,6 +296,7 @@
         {
             // same as old behavior: selecting existing device id loads its details
             _isNew = false;
+            _unitCode = string.IsNullOrWhiteSpace(existing.S("UnitCode")) ? Units.SelectedUnit : existing.S("UnitCode");
             _nodeName = existing.S("NodeName");
             _mode = string.IsNullOrWhiteSpace(existing.S("Mode")) ? "N/A" : existing.S("Mode");
             _port = string.IsNullOrWhiteSpace(existing.S("HexD")) ? "4370" : existing.S("HexD");
@@ -286,6 +328,7 @@
 
     private async Task ClearForm()
     {
+        _unitCode = Units.IsUnitAllowed(Units.SelectedUnit) ? Units.SelectedUnit : (_units.FirstOrDefault()?.S("U_Code") ?? "");
         _nodeName = "";
         _mode = "N/A";
         _port = "4370";
@@ -306,6 +349,11 @@
             Toasts.ShowError("Please select Device/Node ID.");
             return;
         }
+        if (string.IsNullOrWhiteSpace(_unitCode) || !Units.IsUnitAllowed(_unitCode))
+        {
+            Toasts.ShowError("Please select an authorised unit.");
+            return;
+        }
         if (string.IsNullOrWhiteSpace(_nodeName))
         {
             Toasts.ShowError("Please enter device name.");
@@ -319,7 +367,7 @@
         try
         {
             _saving = true;
-            await Repo.SaveDeviceAsync(_nodeId.Trim(), _nodeName.Trim(), _status, _port?.Trim(), _serialNo?.Trim(), _ip?.Trim(), _mode?.Trim(), _isNew);
+            await Repo.SaveDeviceAsync(_nodeId.Trim(), _nodeName.Trim(), _status, _port?.Trim(), _serialNo?.Trim(), _ip?.Trim(), _mode?.Trim(), _isNew, _unitCode);
             Toasts.ShowSuccess(_isNew ? "Device saved successfully." : "Device updated successfully.");
             _showForm = false;
             await LoadAsync();

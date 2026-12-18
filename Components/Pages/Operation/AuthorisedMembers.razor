@@ -6,10 +6,13 @@
 @inject AuthenticationStateProvider AuthProvider
 @inject IJSRuntime JS
 @inject ToastService Toasts
+@inject UnitAccessService Units
 
 <PageTitle>Add Authorised Members - OTMS</PageTitle>
 
-<PageHeader Title="Add Authorised Members" Subtitle="Select a case and transplant, then add hospital committee members, government nominees, chairpersons and doctors." />
+<PageHeader Title="Add Authorised Members" />
+
+<UnitFilter OnChanged="OnUnitChangedAsync" />
 
 <div class="am-page">
     <div class="am-toolbar">
@@ -430,7 +433,14 @@
         var state = await AuthProvider.GetAuthenticationStateAsync();
         _user = state.User.Identity?.Name ?? "system";
         SetupTabs();
+        await Units.EnsureLoadedAsync();
         await LoadMemberOptionsAsync();
+        await LoadCaseOptionsAsync();
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        await ClearAsync();
         await LoadCaseOptionsAsync();
     }
 
@@ -536,7 +546,7 @@
         _loadingOptions = true;
         try
         {
-            _caseOptions = await Repo.ListOpenCasesAsync();
+            _caseOptions = await Repo.ListOpenCasesAsync(5000, Units.SelectedUnit);
         }
         catch (Exception ex)
         {

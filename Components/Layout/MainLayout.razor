@@ -2,7 +2,7 @@
 @inject AuthenticationStateProvider AuthProvider
 @implements IDisposable
 
-<div class="app-shell @(_sidebarOpen ? "sidebar-open" : string.Empty)">
+    <div class="app-shell @(_sidebarOpen ? "sidebar-open" : string.Empty) @(_sidebarCollapsed ? "sidebar-collapsed" : string.Empty)">
     <aside class="app-sidebar">
         <div class="brand">
             <div class="brand-mark">OT</div>
@@ -12,7 +12,7 @@
             </div>
         </div>
 
-        <NavMenu />
+        <NavMenu SidebarCollapsed="_sidebarCollapsed" />
 
         <div class="sidebar-footer">
             <span>Blazor Server</span>
@@ -23,6 +23,9 @@
     <div class="app-main">
         <header class="app-topbar">
             <button class="btn sidebar-toggle" type="button" @onclick="ToggleSidebar" title="Toggle navigation">
+                <span>&#9776;</span>
+            </button>
+            <button class="btn sidebar-toggle desktop-sidebar-toggle" type="button" @onclick="ToggleSidebarCollapse" title="Collapse navigation">
                 <span>&#9776;</span>
             </button>
             <div class="topbar-brandline">
@@ -55,6 +58,7 @@
 
 @code {
     private bool _sidebarOpen;
+    private bool _sidebarCollapsed;
     private string _userName = "User";
     private string _roleDisplay = "OTMS";
     private string _unitName = string.Empty;
@@ -103,6 +107,7 @@
     }
 
     private void ToggleSidebar() => _sidebarOpen = !_sidebarOpen;
+    private void ToggleSidebarCollapse() => _sidebarCollapsed = !_sidebarCollapsed;
 
     public void Dispose() => AuthProvider.AuthenticationStateChanged -= OnAuthenticationStateChanged;
 }

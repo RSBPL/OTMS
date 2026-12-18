@@ -2,14 +2,17 @@
 @attribute [Authorize]
 @rendermode InteractiveServer
 @inject OtmsRepository Repo
+@inject UnitAccessService Units
 
 <PageTitle>Upload Form - OTMS</PageTitle>
 
-<PageHeader Title="Upload Form" Subtitle="Document checklist definitions and the forms captured against cases.">
+<PageHeader Title="Upload Form">
     <Actions>
         <a class="btn btn-accent" href="/operation/upload-documents">Open Upload Documents</a>
     </Actions>
 </PageHeader>
+
+<UnitFilter OnChanged="OnUnitChangedAsync" />
 
 <div class="row g-3">
     <div class="col-lg-5">
@@ -116,8 +119,20 @@
 
     protected override async Task OnInitializedAsync()
     {
+        await Units.EnsureLoadedAsync();
         _types = await Repo.ListDocumentTypesAsync();
-        _documents = await Repo.ListUploadedDocumentsAsync();
+        await LoadDocumentsAsync();
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        _docPage = 1;
+        await LoadDocumentsAsync();
+    }
+
+    private async Task LoadDocumentsAsync()
+    {
+        _documents = await Repo.ListUploadedDocumentsAsync("", Units.SelectedUnit);
     }
 }
 

@@ -6,7 +6,7 @@
 
 <PageTitle>Unit Master - OTMS</PageTitle>
 
-<PageHeader Title="Unit Master" Subtitle="Hospitals / transplant units registered in OTMS.">
+<PageHeader Title="Unit Master">
     <Actions>
         <button class="btn btn-accent" @onclick="StartAdd">+ Add unit</button>
     </Actions>
@@ -14,33 +14,96 @@
 
 @if (_showForm)
 {
-    <div class="card mb-3">
-        <div class="card-header">@(_isNew ? "New unit" : $"Edit unit - {_code}")</div>
+    <div class="card unit-form-card mb-3">
+        <div class="card-header d-flex align-items-center gap-2">
+            <span class="unit-form-icon"><i class="bi bi-building-add" aria-hidden="true"></i></span>
+            <span>@(_isNew ? "New unit" : $"Edit unit - {_code}")</span>
+        </div>
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-md-2">
                     <label class="form-label">Unit code <span class="req-star">*</span></label>
-                    <input class="form-control" @bind="_code" disabled="@(!_isNew)" maxlength="4" />
+                    <div class="unit-field">
+                        <i class="bi bi-hash" aria-hidden="true"></i>
+                        <input class="form-control" @bind="_code" disabled="@(!_isNew)" maxlength="50" />
+                    </div>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label">Name <span class="req-star">*</span></label>
-                    <input class="form-control" @bind="_name" />
+                    <div class="unit-field">
+                        <i class="bi bi-building" aria-hidden="true"></i>
+                        <input class="form-control" @bind="_name" maxlength="50" />
+                    </div>
                 </div>
                 <div class="col-md-3">
                     <label class="form-label">Phone</label>
-                    <input class="form-control" @bind="_phone" type="tel" maxlength="20" placeholder="e.g. +91 9876543210" />
+                    <div class="unit-field">
+                        <i class="bi bi-telephone" aria-hidden="true"></i>
+                        <input class="form-control" @bind="_phone" type="tel" maxlength="20" placeholder="e.g. +91 9876543210" />
+                    </div>
                 </div>
                 <div class="col-md-3">
                     <label class="form-label">Fax</label>
-                    <input class="form-control" @bind="_fax" />
+                    <div class="unit-field">
+                        <i class="bi bi-printer" aria-hidden="true"></i>
+                        <input class="form-control" @bind="_fax" maxlength="50" />
+                    </div>
                 </div>
-                <div class="col-md-6">
+                <div class="col-md-3">
                     <label class="form-label">Address</label>
-                    <input class="form-control" @bind="_address" />
+                    <div class="unit-field">
+                        <i class="bi bi-geo-alt" aria-hidden="true"></i>
+                        <input class="form-control" @bind="_address" maxlength="250" />
+                    </div>
                 </div>
-                <div class="col-md-6">
+                <div class="col-md-3">
                     <label class="form-label">Email</label>
-                    <input class="form-control" @bind="_email" type="email" placeholder="name@example.com" />
+                    <div class="unit-field">
+                        <i class="bi bi-envelope" aria-hidden="true"></i>
+                        <input class="form-control" @bind="_email" type="email" placeholder="name@example.com" maxlength="50" />
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                        <label class="form-label mb-0">Face / Device ID Prefix <span class="req-star">*</span></label>
+                     </div>
+                    <div class="unit-field">
+                        <i class="bi bi-fingerprint" aria-hidden="true"></i>
+                        <input class="form-control" @bind="_faceIdPrefix" @bind:event="oninput" maxlength="20" placeholder="e.g. M" />
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Face / Device ID Number Format <span class="req-star">*</span></label>
+                    <div class="unit-field unit-select-wrap">
+                        <i class="bi bi-list-ol" aria-hidden="true"></i>
+                        <select class="form-select no-select2" @bind="_faceIdFormat">
+                            @foreach (var opt in FaceIdFormatOptions)
+                            {
+                                <option value="@opt.Value">@opt.Label</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Sample 1st Face ID</label>
+                    <div class="unit-sample">
+                        <i class="bi bi-person-badge" aria-hidden="true"></i>
+                        <span class="unit-sample-value">@SampleFaceId</span>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">UHID Prefix <span class="req-star">*</span></label>
+                    <div class="unit-field">
+                        <i class="bi bi-person-vcard" aria-hidden="true"></i>
+                        <input class="form-control" @bind="_uhidPrefix" @bind:event="oninput" maxlength="20" placeholder="e.g. U" />
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Sample 1st UHID</label>
+                    <div class="unit-sample">
+                        <i class="bi bi-upc" aria-hidden="true"></i>
+                        <span class="unit-sample-value">@SampleUhid</span>
+                    </div>
                 </div>
             </div>
             <div class="mt-3 d-flex gap-2 justify-content-end">
@@ -54,7 +117,6 @@
 <div class="card">
     <div class="table-toolbar">
         <input class="form-control" placeholder="Search code, name, phone or email..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
-        <TablePager Total="FilteredUnits.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
     </div>
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
@@ -65,6 +127,9 @@
                     <th>Address</th>
                     <th>Phone</th>
                     <th>Email</th>
+                    <th>Face ID Prefix</th>
+                    <th>Face ID Format</th>
+                    <th>UHID Prefix</th>
                     <th class="text-end">Actions</th>
                 </tr>
             </thead>
@@ -77,6 +142,9 @@
                         <td class="text-muted">@u.U_Add</td>
                         <td>@u.U_Phone</td>
                         <td>@u.U_Email</td>
+                        <td>@(string.IsNullOrWhiteSpace(u.U_FaceIdprifix) ? "—" : u.U_FaceIdprifix)</td>
+                        <td>@SampleFaceIdFor(u)</td>
+                        <td>@(string.IsNullOrWhiteSpace(u.U_UhidPrefix) ? "—" : u.U_UhidPrefix)</td>
                         <td class="action-cell text-end">
                             <button type="button" class="btn btn-icon btn-icon-edit" data-bs-toggle="tooltip" data-bs-title="Edit" title="Edit" aria-label="Edit" @onclick="() => StartEdit(u)"><i class="bi bi-pencil" aria-hidden="true"></i></button>
                             <button type="button" class="btn btn-icon btn-icon-delete" data-bs-toggle="tooltip" data-bs-title="Delete" title="Delete" aria-label="Delete" @onclick="() => AskDelete(u)"><i class="bi bi-trash" aria-hidden="true"></i></button>
@@ -85,10 +153,13 @@
                 }
                 @if (FilteredUnits.Count == 0)
                 {
-                    <tr><td colspan="6" class="text-center text-muted py-4">No units found.</td></tr>
+                    <tr><td colspan="9" class="text-center text-muted py-4">No units found.</td></tr>
                 }
             </tbody>
         </table>
+    </div>
+    <div class="p-3 border-top">
+        <TablePager Total="FilteredUnits.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
     </div>
 </div>
 
@@ -117,6 +188,19 @@
     private string _phone = "";
     private string _email = "";
     private string _fax = "";
+    private string _faceIdPrefix = "";
+    private string _faceIdFormat = "1";
+    private string _uhidPrefix = "";
+    private static readonly (string Value, string Label)[] FaceIdFormatOptions =
+    {
+        ("1", "1 (1, 2, 3... Unpadded)"),
+        ("2", "01 (2 Digits: 01, 02...)"),
+        ("3", "001 (3 Digits: 001, 002...)"),
+        ("4", "0001 (4 Digits: 0001, 0002...)"),
+        ("5", "00001 (5 Digits: 00001, 00002...)")
+    };
+    private string SampleFaceId => BuildSampleFaceId(_faceIdPrefix, _faceIdFormat);
+    private string SampleUhid => BuildSampleFaceId(_uhidPrefix, _faceIdFormat);
     private bool _confirmDelete;
     private string _deleteCode = "";
     private string _deleteName = "";
@@ -127,7 +211,8 @@
     {
         _showForm = true;
         _isNew = true;
-        _code = _name = _address = _phone = _email = _fax = "";
+        _code = _name = _address = _phone = _email = _fax = _faceIdPrefix = _uhidPrefix = "";
+        _faceIdFormat = "1";
     }
 
     private void StartEdit(UnitRecord u)
@@ -140,13 +225,123 @@
         _phone = u.U_Phone ?? "";
         _email = u.U_Email ?? "";
         _fax = u.U_Fax ?? "";
+        _faceIdPrefix = u.U_FaceIdprifix ?? "";
+        _faceIdFormat = string.IsNullOrWhiteSpace(u.U_FaceIdFormat) ? "1" : u.U_FaceIdFormat;
+        _uhidPrefix = u.U_UhidPrefix ?? "";
     }
+
+    private void PickPrefixFromName()
+    {
+        var name = (_name ?? "").Trim();
+        if (name.Length == 0)
+        {
+            Toasts.ShowError("Enter unit name first.");
+            return;
+        }
+        var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var chars = words.Select(w => char.ToUpperInvariant(w[0])).Where(char.IsLetterOrDigit).Take(20).ToArray();
+        if (chars.Length == 0)
+        {
+            Toasts.ShowError("Could not build a prefix from the unit name.");
+            return;
+        }
+        _faceIdPrefix = new string(chars);
+    }
+
+    private static string BuildSampleFaceId(string? prefix, string? format)
+    {
+        var p = (prefix ?? "").Trim();
+        if (p.Length == 0) return "—";
+        var digits = format switch { "2" => 2, "3" => 3, "4" => 4, "5" => 5, _ => 1 };
+        return p + 1.ToString().PadLeft(digits, '0');
+    }
+
+    private static string SampleFaceIdFor(UnitRecord u) => BuildSampleFaceId(u.U_FaceIdprifix, u.U_FaceIdFormat);
 
     private async Task SaveAsync()
     {
+        _code = _code.Trim();
+        _name = _name.Trim();
+        _address = _address.Trim();
+        _phone = _phone.Trim();
+        _email = _email.Trim();
+        _fax = _fax.Trim();
+        _faceIdPrefix = _faceIdPrefix.Trim();
+        _faceIdFormat = string.IsNullOrWhiteSpace(_faceIdFormat) ? "1" : _faceIdFormat.Trim();
+        _uhidPrefix = _uhidPrefix.Trim();
         if (string.IsNullOrWhiteSpace(_code) || string.IsNullOrWhiteSpace(_name))
         {
             Toasts.ShowError("Unit code and name are required.");
+            return;
+        }
+        if (_code.Length > 50)
+        {
+            Toasts.ShowError("Unit code must be 50 characters or less.");
+            return;
+        }
+        if (_name.Length > 50 || _address.Length > 250 || _phone.Length > 50 || _email.Length > 50 || _fax.Length > 50)
+        {
+            Toasts.ShowError("One or more fields are too long. Name, phone, email and fax allow 50 characters. Address allows 250 characters.");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_faceIdPrefix))
+        {
+            Toasts.ShowError("Face / Device ID Prefix is required.");
+            return;
+        }
+        if (_faceIdPrefix.Length > 20)
+        {
+            Toasts.ShowError("Face / Device ID Prefix must be 20 characters or less.");
+            return;
+        }
+        if (!FaceIdFormatOptions.Any(o => o.Value == _faceIdFormat))
+        {
+            Toasts.ShowError("Select a valid Face / Device ID Number Format.");
+            return;
+        }
+        if (!string.IsNullOrEmpty(_faceIdPrefix) && !_faceIdPrefix.All(char.IsLetterOrDigit))
+        {
+            Toasts.ShowError("Face ID prefix must be alphanumeric.");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_uhidPrefix))
+        {
+            Toasts.ShowError("UHID Prefix is required.");
+            return;
+        }
+        if (_uhidPrefix.Length > 20)
+        {
+            Toasts.ShowError("UHID Prefix must be 20 characters or less.");
+            return;
+        }
+        if (!_uhidPrefix.All(char.IsLetterOrDigit))
+        {
+            Toasts.ShowError("UHID prefix must be alphanumeric.");
+            return;
+        }
+        if (string.Equals(_faceIdPrefix, _uhidPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            Toasts.ShowError("UHID prefix and Face ID prefix cannot be the same.");
+            return;
+        }
+        if (_units.Any(u => !string.Equals(u.U_Code, _code, StringComparison.OrdinalIgnoreCase) && string.Equals(u.U_FaceIdprifix, _faceIdPrefix, StringComparison.OrdinalIgnoreCase)))
+        {
+            Toasts.ShowError("This Face ID prefix is already used by another unit.");
+            return;
+        }
+        if (_units.Any(u => !string.Equals(u.U_Code, _code, StringComparison.OrdinalIgnoreCase) && string.Equals(u.U_UhidPrefix, _uhidPrefix, StringComparison.OrdinalIgnoreCase)))
+        {
+            Toasts.ShowError("This UHID prefix is already used by another unit.");
+            return;
+        }
+        if (_units.Any(u => !string.Equals(u.U_Code, _code, StringComparison.OrdinalIgnoreCase) && string.Equals(u.U_UhidPrefix, _faceIdPrefix, StringComparison.OrdinalIgnoreCase)))
+        {
+            Toasts.ShowError("This Face ID prefix is the UHID prefix of another unit.");
+            return;
+        }
+        if (_units.Any(u => !string.Equals(u.U_Code, _code, StringComparison.OrdinalIgnoreCase) && string.Equals(u.U_FaceIdprifix, _uhidPrefix, StringComparison.OrdinalIgnoreCase)))
+        {
+            Toasts.ShowError("This UHID prefix is the Face ID prefix of another unit.");
             return;
         }
         var contactError = InputValidation.ValidateContactFields(_phone, _email);
@@ -158,7 +353,7 @@
         try
         {
             _saving = true;
-            await Repo.SaveUnitAsync(_code.Trim(), _name.Trim(), _address, _phone, _email, _fax, _isNew);
+            await Repo.SaveUnitAsync(_code, _name, _address, _phone, _email, _fax, _faceIdPrefix, _faceIdFormat, _uhidPrefix, _isNew);
             Toasts.ShowSuccess(_isNew ? "Unit created." : "Unit updated.");
             _showForm = false;
             _units = await Repo.ListUnitsAsync();

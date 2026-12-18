@@ -34,14 +34,16 @@ public sealed class OtmsRepository
 		catch { return null; }
 	}
 
-	public async Task<string> GetDashboardChartJsonAsync(string type, int year, int month)
+	private const string PreRegUnitSql = @"LEFT JOIN Users_Master um ON um.UsrName = p.CreatedBy
+OUTER APPLY (SELECT TOP 1 LTRIM(RTRIM(ISNULL(UNITCODE,''))) AS UnitCode FROM TBLPATIENT WHERE LTRIM(RTRIM(UHID)) = LTRIM(RTRIM(p.UhidNo))) pat";
+
+	private const string PreRegUnitExpr = @"COALESCE(NULLIF(pat.UnitCode,''), NULLIF(LTRIM(RTRIM(um.U_Code)),''))";
+
+	private const string PreRegUnitFilter = @"(@unitCode IS NULL OR @unitCode='' OR " + PreRegUnitExpr + @" = @unitCode)";
+
+	public async Task<string> GetDashboardChartJsonAsync(string type, int year, int month, string? unitCode = null)
 	{
-		List<Row> rows = await _db.QueryRowsAsync("dashboardChartData", new
-		{
-			Type = type,
-			Year = year,
-			Month = month
-		}, CommandType.StoredProcedure);
+		List<Row> rows = await DashboardChartDataAsync(type, year, month, unitCode);
 		if (string.Equals(type, "Pie", StringComparison.OrdinalIgnoreCase))
 		{
 			var list = rows.Select((Row row) => new
@@ -73,14 +75,28 @@ public sealed class OtmsRepository
 		return JsonSerializer.Serialize(list2);
 	}
 
-	public async Task<string> GetTransplantSummaryJsonAsync(int year, string month, string bodyPart)
+	public async Task<string> GetTransplantSummaryJsonAsync(int year, string month, string bodyPart, string? unitCode = null)
 	{
-		var list = (await _db.QueryRowsAsync("usp_GetTransplantSummary", new
+		var list = (await _db.QueryRowsAsync(@"SELECT r.CaseId, r.UHID AS Uhid, r.Name, r.Gender,
+       ISNULL(CONVERT(VARCHAR, r.DateOfBirth, 106), '') AS DateOfBirth, bd.BodyPart,
+       CONVERT(VARCHAR, r.CreateDate, 106) AS RegistrationDate,
+       ISNULL(CONVERT(VARCHAR, r.TransplantDate, 106), '') AS TransplantDate,
+       (SELECT Name FROM tblDoctor WHERE DoctorId = r.ConsultantName) AS ConsultantName,
+       (SELECT Name FROM tblDoctor WHERE DoctorId = r.PhysicianName) AS PhysicianName
+FROM tblBodyPartRecipientDonor rp
+JOIN tblBodyPart bd ON rp.BodyPartId = bd.BodyPartId
+JOIN tblRecipient r ON r.RecipientId = rp.RecipientId
+WHERE YEAR(r.CreateDate) = @year
+  AND (@monthNum IS NULL OR MONTH(r.CreateDate) = @monthNum)
+  AND (@bodyPart = 'All' OR bd.BodyPart = @bodyPart)
+  AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)
+ORDER BY r.CaseId DESC", new
 		{
-			Year = year,
-			Month = month,
-			BodyPart = bodyPart
-		}, CommandType.StoredProcedure)).Select((Row r) => new
+			year,
+			monthNum = ParseMonthNumber(month),
+			bodyPart = string.IsNullOrWhiteSpace(bodyPart) ? "All" : bodyPart,
+			unitCode
+		})).Select((Row r) => new
 		{
 			CaseId = r.S("CaseId"),
 			Uhid = r.S("Uhid"),
@@ -96,39 +112,104 @@ public sealed class OtmsRepository
 		return JsonSerializer.Serialize(list);
 	}
 
+	private static int? ParseMonthNumber(string? month)
+	{
+		if (string.IsNullOrWhiteSpace(month)) return null;
+		var text = month.Trim();
+		if (int.TryParse(text, out var number) && number >= 1 && number <= 12) return number;
+		if (DateTime.TryParseExact(text + " 1 2010", new[] { "MMM d yyyy", "MMMM d yyyy" },
+			System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var dt))
+			return dt.Month;
+		if (DateTime.TryParse(text + "1 2010", System.Globalization.CultureInfo.InvariantCulture,
+			System.Globalization.DateTimeStyles.None, out dt))
+			return dt.Month;
+		return null;
+	}
+
 	public Task<List<Row>> DashboardBodyPartsAsync()
 	{
 		return _db.QueryRowsAsync("SELECT BodyPartId, BodyPart FROM tblBodyPart ORDER BY BodyPart");
 	}
 
-	public Task<List<Row>> DashboardChartDataAsync(string type, int year, int month)
+	public async Task<List<Row>> DashboardChartDataAsync(string type, int year, int month, string? unitCode = null)
 	{
-		return _db.QueryRowsAsync("dashboardChartData", new
+		if (string.Equals(type, "Pie", StringComparison.OrdinalIgnoreCase))
 		{
-			Type = type,
-			Year = year,
-			Month = month
-		}, CommandType.StoredProcedure);
+			return await _db.QueryRowsAsync(@"SELECT COUNT(rp.BodyPartId) AS OrganCount, bd.BodyPart
+FROM tblBodyPartRecipientDonor rp
+JOIN tblBodyPart bd ON rp.BodyPartId = bd.BodyPartId
+JOIN tblRecipient r ON r.RecipientId = rp.RecipientId
+WHERE YEAR(r.CreateDate) = @year
+  AND (@month = 0 OR MONTH(r.CreateDate) = @month)
+  AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)
+GROUP BY bd.BodyPart", new { year, month, unitCode });
+		}
+
+		return await _db.QueryRowsAsync(@"SELECT * FROM (
+    SELECT bd.BodyPart, LEFT(DATENAME(MONTH, r.CreateDate), 3) AS MonthName, bd.BodyPartId
+    FROM tblBodyPartRecipientDonor rp
+    JOIN tblBodyPart bd ON rp.BodyPartId = bd.BodyPartId
+    JOIN tblRecipient r ON r.RecipientId = rp.RecipientId
+    WHERE YEAR(r.CreateDate) = @year
+      AND (@month = 0 OR MONTH(r.CreateDate) = @month)
+      AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)
+) Result
+PIVOT (
+    COUNT(BodyPartId) FOR MonthName IN ([jan], [feb], [mar], [apr], [may], [jun], [jul], [aug], [sep], [oct], [nov], [dec])
+) PivotData", new { year, month, unitCode });
 	}
 
-	public async Task<Row> DashboardCountsAsync()
+	public async Task<Row> DashboardCountsAsync(string? unitCode = null)
 	{
-		return (await _db.QueryFirstRowAsync("SELECT\n    (SELECT COUNT(*) FROM tblPreRegistration)                                   AS PreRegistrations,\n    (SELECT COUNT(*) FROM tblRecipient)                                          AS Recipients,\n    (SELECT COUNT(*) FROM tblDonor)                                              AS Donors,\n    (SELECT COUNT(*) FROM tblCounselling)                                        AS Counselling,\n    (SELECT COUNT(*) FROM tblAuthorisation)                                      AS Authorisations,\n    (SELECT COUNT(*) FROM tblBodyPartRecipientDonor)                             AS Allocations,\n    (SELECT COUNT(*) FROM tblPreRegistrationVerification WHERE ApproveReject='Approved') AS ApprovedPreRegs,\n    (SELECT COUNT(*) FROM tblRecipient WHERE CreateDate >= DATEADD(day,-7,GETDATE()))    AS NewThisWeek,\n    (SELECT COUNT(*) FROM tblRecipient WHERE TransplantDate IS NOT NULL)         AS Transplants")) ?? new Row();
+		var sql = @"SELECT
+    (SELECT COUNT(*) FROM tblPreRegistration p
+     " + PreRegUnitSql + @"
+     WHERE " + PreRegUnitFilter + @") AS PreRegistrations,
+    (SELECT COUNT(*) FROM tblRecipient r
+     WHERE (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)) AS Recipients,
+    (SELECT COUNT(*) FROM tblDonor d
+     WHERE (@unitCode IS NULL OR @unitCode = '' OR EXISTS (
+        SELECT 1 FROM tblRecipient r WHERE r.RecipientId = d.RecipientId AND LTRIM(RTRIM(r.Unitcode)) = @unitCode))) AS Donors,
+    (SELECT COUNT(*) FROM tblCounselling c
+     LEFT JOIN tblRecipient r ON r.RecipientId = c.RecipientId
+     WHERE (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)) AS Counselling,
+    (SELECT COUNT(*) FROM tblAuthorisation a
+     LEFT JOIN tblRecipient r ON TRY_CAST(r.CaseId AS int) = a.CaseId
+     WHERE (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)) AS Authorisations,
+    (SELECT COUNT(*) FROM tblBodyPartRecipientDonor rp
+     JOIN tblRecipient r ON r.RecipientId = rp.RecipientId
+     WHERE (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)) AS Allocations,
+    (SELECT COUNT(*) FROM tblPreRegistrationVerification v
+     OUTER APPLY (
+        SELECT TOP 1 " + PreRegUnitExpr + @" AS UnitCode
+        FROM tblPreRegistration p
+        " + PreRegUnitSql + @"
+        WHERE LTRIM(RTRIM(p.UhidNo)) = LTRIM(RTRIM(v.Uhid))
+        ORDER BY p.Id DESC) pu
+     WHERE v.ApproveReject = 'Approved'
+       AND (@unitCode IS NULL OR @unitCode = '' OR pu.UnitCode = @unitCode)) AS ApprovedPreRegs,
+    (SELECT COUNT(*) FROM tblRecipient r
+     WHERE r.CreateDate >= DATEADD(day,-7,GETDATE())
+       AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)) AS NewThisWeek,
+    (SELECT COUNT(*) FROM tblRecipient r
+     WHERE r.TransplantDate IS NOT NULL
+       AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)) AS Transplants";
+		return (await _db.QueryFirstRowAsync(sql, new { unitCode })) ?? new Row();
 	}
 
-	public async Task<List<Row>> BodyPartSummaryAsync()
+	public async Task<List<Row>> BodyPartSummaryAsync(string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT b.BodyPart, COUNT(rp.Id) AS Cnt\nFROM tblBodyPartRecipientDonor rp\nINNER JOIN tblBodyPart b ON b.BodyPartId = rp.BodyPartId\nGROUP BY b.BodyPart\nORDER BY Cnt DESC");
+		return await _db.QueryRowsAsync("SELECT b.BodyPart, COUNT(rp.Id) AS Cnt\nFROM tblBodyPartRecipientDonor rp\nINNER JOIN tblBodyPart b ON b.BodyPartId = rp.BodyPartId\nINNER JOIN tblRecipient r ON r.RecipientId = rp.RecipientId\nWHERE (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)\nGROUP BY b.BodyPart\nORDER BY Cnt DESC", new { unitCode });
 	}
 
-	public async Task<List<Row>> RecentRecipientsAsync(int take = 8)
+	public async Task<List<Row>> RecentRecipientsAsync(int take = 8, string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT TOP (@take) RecipientId, CaseId, Name, UHID, Gender, BloodGroup, CreateDate, Unitcode\nFROM tblRecipient ORDER BY RecipientId DESC", new { take });
+		return await _db.QueryRowsAsync("SELECT TOP (@take) RecipientId, CaseId, Name, UHID, Gender, BloodGroup, CreateDate, Unitcode\nFROM tblRecipient\nWHERE (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(Unitcode)) = @unitCode)\nORDER BY RecipientId DESC", new { take, unitCode });
 	}
 
-	public async Task<List<Row>> MonthlyActivityAsync()
+	public async Task<List<Row>> MonthlyActivityAsync(string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT FORMAT(CreateDate,'MMM yyyy') AS MonthLabel,\n       YEAR(CreateDate) AS Yr, MONTH(CreateDate) AS Mn, COUNT(*) AS Cnt\nFROM tblRecipient\nWHERE CreateDate >= DATEADD(month,-5,DATEFROMPARTS(YEAR(GETDATE()),MONTH(GETDATE()),1))\nGROUP BY FORMAT(CreateDate,'MMM yyyy'), YEAR(CreateDate), MONTH(CreateDate)\nORDER BY Yr, Mn");
+		return await _db.QueryRowsAsync("SELECT FORMAT(CreateDate,'MMM yyyy') AS MonthLabel,\n       YEAR(CreateDate) AS Yr, MONTH(CreateDate) AS Mn, COUNT(*) AS Cnt\nFROM tblRecipient\nWHERE CreateDate >= DATEADD(month,-5,DATEFROMPARTS(YEAR(GETDATE()),MONTH(GETDATE()),1))\n  AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(Unitcode)) = @unitCode)\nGROUP BY FORMAT(CreateDate,'MMM yyyy'), YEAR(CreateDate), MONTH(CreateDate)\nORDER BY Yr, Mn", new { unitCode });
 	}
 
 	public async Task<List<Row>> ListUsersAsync()
@@ -168,7 +249,7 @@ public sealed class OtmsRepository
 
 	public Task<List<UnitRecord>> ListUnitsAsync()
 	{
-		return _db.QueryAsync<UnitRecord>("SELECT U_Code,U_Name,U_Add,U_Phone,U_Email,U_Fax FROM Unit_Master ORDER BY U_Code");
+		return _db.QueryAsync<UnitRecord>("SELECT U_Code,U_Name,U_Add,U_Phone,U_Email,U_Fax,U_FaceIdprifix,ISNULL(U_FaceIdFormat,'1') AS U_FaceIdFormat,ISNULL(U_UhidPrefix,'') AS U_UhidPrefix FROM Unit_Master ORDER BY U_Code");
 	}
 
 	public Task<List<Row>> ListUnitsAsyncRows()
@@ -176,15 +257,15 @@ public sealed class OtmsRepository
 		return _db.QueryRowsAsync("SELECT U_Code, U_Name FROM Unit_Master ORDER BY U_Name");
 	}
 
-	public async Task SaveUnitAsync(string uCode, string name, string? address, string? phone, string? email, string? fax, bool isNew)
+	public async Task SaveUnitAsync(string uCode, string name, string? address, string? phone, string? email, string? fax, string? faceIdPrefix, string? faceIdFormat, string? uhidPrefix, bool isNew)
 	{
 		if (isNew)
 		{
-			await _db.ExecuteAsync("INSERT INTO Unit_Master (U_Code,U_Name,U_Add,U_Phone,U_Email,U_Fax)\nVALUES (@uCode,@name,@address,@phone,@email,@fax)", new { uCode, name, address, phone, email, fax });
+			await _db.ExecuteAsync("INSERT INTO Unit_Master (U_Code,U_Name,U_Add,U_Phone,U_Email,U_Fax,U_FaceIdprifix,U_FaceIdFormat,U_UhidPrefix)\nVALUES (@uCode,@name,@address,@phone,@email,@fax,@faceIdPrefix,@faceIdFormat,@uhidPrefix)", new { uCode, name, address, phone, email, fax, faceIdPrefix, faceIdFormat, uhidPrefix });
 		}
 		else
 		{
-			await _db.ExecuteAsync("UPDATE Unit_Master SET U_Name=@name, U_Add=@address, U_Phone=@phone, U_Email=@email, U_Fax=@fax\nWHERE U_Code=@uCode", new { uCode, name, address, phone, email, fax });
+			await _db.ExecuteAsync("UPDATE Unit_Master SET U_Name=@name, U_Add=@address, U_Phone=@phone, U_Email=@email, U_Fax=@fax, U_FaceIdprifix=@faceIdPrefix, U_FaceIdFormat=@faceIdFormat, U_UhidPrefix=@uhidPrefix\nWHERE U_Code=@uCode", new { uCode, name, address, phone, email, fax, faceIdPrefix, faceIdFormat, uhidPrefix });
 		}
 	}
 
@@ -200,12 +281,12 @@ public sealed class OtmsRepository
 
 	public Task<List<RoleRecord>> ListRolesAsync()
 	{
-		return _db.QueryAsync<RoleRecord>("SELECT Code, RoleDescription FROM RoleMaster ORDER BY Code");
+		return _db.QueryAsync<RoleRecord>("SELECT Code, RoleDescription, ISNULL(Misc1,'') AS UnitCode FROM RoleMaster ORDER BY Code");
 	}
 
 	public Task<List<Row>> ListRolesAsyncRows()
 	{
-		return _db.QueryRowsAsync("SELECT Code, RoleDescription FROM RoleMaster ORDER BY RoleDescription");
+		return _db.QueryRowsAsync("SELECT Code, RoleDescription, ISNULL(Misc1,'') AS UnitCode FROM RoleMaster ORDER BY RoleDescription");
 	}
 
 	public async Task<long> GetNextRoleCodeAsync()
@@ -213,15 +294,16 @@ public sealed class OtmsRepository
 		return Convert.ToInt64((await _db.ScalarAsync("SELECT ISNULL(MAX(Code),0)+1 FROM RoleMaster")) ?? ((object)1));
 	}
 
-	public async Task SaveRoleAsync(long code, string description, bool isNew)
+	public async Task SaveRoleAsync(long code, string description, bool isNew, string? unitCode = null)
 	{
+		unitCode = string.IsNullOrWhiteSpace(unitCode) ? "0" : unitCode.Trim();
 		if (isNew)
 		{
-			await _db.ExecuteAsync("INSERT INTO RoleMaster (RoleDescription) VALUES (@description)", new { description });
+			await _db.ExecuteAsync("INSERT INTO RoleMaster (RoleDescription, Misc1) VALUES (@description, @unitCode)", new { description, unitCode });
 		}
 		else
 		{
-			await _db.ExecuteAsync("UPDATE RoleMaster SET RoleDescription=@description WHERE Code=@code", new { code, description });
+			await _db.ExecuteAsync("UPDATE RoleMaster SET RoleDescription=@description, Misc1=@unitCode WHERE Code=@code", new { code, description, unitCode });
 		}
 	}
 
@@ -293,6 +375,42 @@ public sealed class OtmsRepository
 				menuCode = menuCode,
 				status = (allowed ? "1" : "0")
 			});
+		}
+	}
+
+	public async Task<List<PrivilegeRecord>> ListUnitPrivilegesAsync(string unitCode)
+	{
+		unitCode = (unitCode ?? string.Empty).Trim();
+		if (unitCode.Length == 0) return new List<PrivilegeRecord>();
+		var rows = await _db.QueryRowsAsync(
+			"SELECT ParamValue, Status FROM Sft_Settings WHERE ParameterInfo='PRIV_UNIT' AND ParamValue LIKE @prefix ORDER BY ParamValue",
+			new { prefix = unitCode + "|%" });
+		var list = new List<PrivilegeRecord>();
+		foreach (var row in rows)
+		{
+			var parts = row.S("ParamValue").Split('|', 3);
+			if (parts.Length != 3) continue;
+			list.Add(new PrivilegeRecord(parts[1], parts[2], row.S("Status")));
+		}
+		return list;
+	}
+
+	public async Task SetUnitPrivilegeAsync(string unitCode, string role, string menuCode, bool allowed)
+	{
+		unitCode = (unitCode ?? string.Empty).Trim();
+		role = (role ?? string.Empty).Trim();
+		menuCode = (menuCode ?? string.Empty).Trim();
+		if (unitCode.Length == 0 || role.Length == 0 || menuCode.Length == 0)
+			throw new InvalidOperationException("Unit, role and menu are required.");
+		var key = $"{unitCode}|{role}|{menuCode}";
+		var status = allowed ? "1" : "0";
+		if (Convert.ToInt32(await _db.ScalarAsync("SELECT COUNT(*) FROM Sft_Settings WHERE ParameterInfo='PRIV_UNIT' AND ParamValue=@key", new { key })) > 0)
+		{
+			await _db.ExecuteAsync("UPDATE Sft_Settings SET Status=@status WHERE ParameterInfo='PRIV_UNIT' AND ParamValue=@key", new { key, status });
+		}
+		else
+		{
+			await _db.ExecuteAsync("INSERT INTO Sft_Settings (ParameterInfo, ParamValue, Status, DESCRIPTION) VALUES ('PRIV_UNIT', @key, @status, 'Unit privilege')", new { key, status });
 		}
 	}
 
@@ -522,9 +640,22 @@ WHERE DoctorId=@doctorId", new { doctorId });
 		}
 	}
 
-	public async Task<List<Row>> ListPreRegistrationsAsync(string search = "", string type = "")
+	public async Task<List<Row>> ListPreRegistrationsAsync(string search = "", string type = "", string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT p.Id, p.RefNo, p.Type, p.UhidNo, p.Name, p.GuardianName, p.Gender, p.DateOfBirth,\n       p.BloodGroup, p.MobileNo, p.Email, p.Nationality, p.CreatedBy, p.CreateDate,\n       COALESCE(v.ApproveReject,'Pending') AS Status\nFROM tblPreRegistration p\nOUTER APPLY (SELECT TOP 1 ApproveReject FROM tblPreRegistrationVerification x\n             WHERE x.Uhid = p.UhidNo ORDER BY x.Id DESC) v\nWHERE (@search='' OR p.Name LIKE '%' + @search + '%' OR p.UhidNo LIKE '%' + @search + '%'\n       OR p.MobileNo LIKE '%' + @search + '%')\n  AND (@type='' OR p.Type=@type)\nORDER BY p.Id DESC", new { search, type });
+		var sql = @"SELECT p.Id, p.RefNo, p.Type, p.UhidNo, p.Name, p.GuardianName, p.Gender, p.DateOfBirth,
+       p.BloodGroup, p.MobileNo, p.Email, p.Nationality, p.CreatedBy, p.CreateDate,
+       " + PreRegUnitExpr + @" AS Unitcode,
+       COALESCE(v.ApproveReject,'Pending') AS Status
+FROM tblPreRegistration p
+" + PreRegUnitSql + @"
+OUTER APPLY (SELECT TOP 1 ApproveReject FROM tblPreRegistrationVerification x
+             WHERE x.Uhid = p.UhidNo ORDER BY x.Id DESC) v
+WHERE (@search='' OR p.Name LIKE '%' + @search + '%' OR p.UhidNo LIKE '%' + @search + '%'
+       OR p.MobileNo LIKE '%' + @search + '%')
+  AND (@type='' OR p.Type=@type)
+  AND " + PreRegUnitFilter + @"
+ORDER BY p.Id DESC";
+		return await _db.QueryRowsAsync(sql, new { search, type, unitCode });
 	}
 
 	public async Task CreatePreRegistrationAsync(string type, string uhid, string name, string guardian, string gender, DateTime? dob, string bloodGroup, string mobile, string email, string nationality, string createdBy)
@@ -541,16 +672,39 @@ WHERE DoctorId=@doctorId", new { doctorId });
 		return _db.ExecuteAsync("DELETE FROM tblPreRegistration WHERE Id=@id", new { id });
 	}
 
-	public Task<List<Row>> PreRegistrationHistoryAsync(string uhid, bool includeAll)
+	public async Task<bool> IsUhidInUnitAsync(string uhid, string? unitCode)
 	{
-		return _db.QueryRowsAsync("usp_ShowPreRegistrationHistory", new
+		uhid = (uhid ?? "").Trim();
+		unitCode = (unitCode ?? "").Trim();
+		if (uhid.Length == 0 || unitCode.Length == 0) return true;
+		var count = await _db.ScalarAsync(@"SELECT COUNT(*) FROM (
+    SELECT " + PreRegUnitExpr + @" AS UnitCode
+    FROM tblPreRegistration p
+    " + PreRegUnitSql + @"
+    WHERE LTRIM(RTRIM(p.UhidNo)) = @uhid
+    UNION ALL
+    SELECT LTRIM(RTRIM(ISNULL(UNITCODE, '')))
+    FROM TBLPATIENT WHERE LTRIM(RTRIM(UHID)) = @uhid
+    UNION ALL
+    SELECT LTRIM(RTRIM(ISNULL(Unitcode, '')))
+    FROM tblRecipient WHERE LTRIM(RTRIM(UHID)) = @uhid
+) x WHERE LTRIM(RTRIM(ISNULL(x.UnitCode, ''))) = @unitCode", new { uhid, unitCode });
+		return Convert.ToInt32(count ?? 0) > 0;
+	}
+
+	public async Task<List<Row>> PreRegistrationHistoryAsync(string uhid, bool includeAll, string? unitCode = null)
+	{
+		uhid = (uhid ?? "").Trim();
+		if (!string.IsNullOrWhiteSpace(unitCode) && !await IsUhidInUnitAsync(uhid, unitCode))
+			return new List<Row>();
+		return await _db.QueryRowsAsync("usp_ShowPreRegistrationHistory", new
 		{
-			Uhid = (uhid ?? "").Trim(),
+			Uhid = uhid,
 			IncludeAllUhid = includeAll
 		}, System.Data.CommandType.StoredProcedure);
 	}
 
-	public async Task<Row?> FindPreRegistrationPersonAsync(string value, bool searchByMobile = false)
+	public async Task<Row?> FindPreRegistrationPersonAsync(string value, bool searchByMobile = false, string? unitCode = null)
 	{
 		value = (value ?? "").Trim();
 		if (string.IsNullOrWhiteSpace(value)) return null;
@@ -575,10 +729,11 @@ WHERE DoctorId=@doctorId", new { doctorId });
     ISNULL(NULLIF(LTRIM(RTRIM(NATIONALITY)), ''), 'Indian') AS Nationality,
     '' AS PatientType
 FROM dbo.TBLPATIENT
-WHERE LTRIM(RTRIM(ISNULL({searchColumn}, ''))) = @val", new { val = value });
+WHERE LTRIM(RTRIM(ISNULL({searchColumn}, ''))) = @val
+  AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(ISNULL(UNITCODE, ''))) = @unitCode)", new { val = value, unitCode });
 	}
 
-	public Task<List<Row>> SearchPatientUhidSuggestionsAsync(string prefix, int take = 8)
+	public Task<List<Row>> SearchPatientUhidSuggestionsAsync(string prefix, int take = 8, string? unitCode = null)
 	{
 		prefix = (prefix ?? "").Trim();
 		if (prefix.Length < 2) return Task.FromResult(new List<Row>());
@@ -589,7 +744,8 @@ WHERE LTRIM(RTRIM(ISNULL({searchColumn}, ''))) = @val", new { val = value });
     LTRIM(RTRIM(ISNULL(MOBILENUMBER, ''))) AS MobileNo
 FROM dbo.TBLPATIENT
 WHERE LTRIM(RTRIM(ISNULL(UHID, ''))) LIKE @prefix + '%'
-ORDER BY UHID", new { take, prefix });
+  AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(ISNULL(UNITCODE, ''))) = @unitCode)
+ORDER BY UHID", new { take, prefix, unitCode });
 	}
 
 	public async Task<int> GetUhidCountAsync(string uhid, bool wildcard)
@@ -604,9 +760,9 @@ ORDER BY UHID", new { take, prefix });
 		return Convert.ToInt32(obj2 ?? 0);
 	}
 
-	public async Task<Row?> LookupPatientByUhidAsync(string uhid)
+	public async Task<Row?> LookupPatientByUhidAsync(string uhid, string? unitCode = null)
 	{
-		return await FindPreRegistrationPersonAsync(uhid, searchByMobile: false);
+		return await FindPreRegistrationPersonAsync(uhid, searchByMobile: false, unitCode);
 	}
 
 	public async Task<int> GetPreRegistrationRefNoAsync(string uhidNo)
@@ -621,14 +777,17 @@ ORDER BY UHID", new { take, prefix });
 			new { type, uhidNo, name, guardian, gender, dob, bloodGroup, mobile, email, nationality });
 	}
 
-	public async Task<List<Row>> ListPreRegistrationFingerVerificationHistoryAsync(string uhid, bool includeAllUhid)
+	public async Task<List<Row>> ListPreRegistrationFingerVerificationHistoryAsync(string uhid, bool includeAllUhid, string? unitCode = null)
 	{
+		uhid = (uhid ?? "").Trim();
+		if (!string.IsNullOrWhiteSpace(unitCode) && !await IsUhidInUnitAsync(uhid, unitCode))
+			return new List<Row>();
 		var procedure = string.Equals(AdmsDeviceSoftware(), "ADMS", StringComparison.OrdinalIgnoreCase)
 			? "usp_ShowPreRegistrationHistoryForFingerVerification"
 			: "usp_ShowPreRegistrationHistoryForFingerVerificationWDMS";
 
 		return await _db.QueryRowsAsync($"EXEC dbo.{procedure} @p0, @p1, @p2",
-			new { p0 = (uhid ?? "").Trim(), p1 = FingerClockDatabaseName(), p2 = includeAllUhid });
+			new { p0 = uhid, p1 = FingerClockDatabaseName(), p2 = includeAllUhid });
 	}
 
 	public async Task<bool> IsFaceIdRegisteredInEasyWdmsAsync(string fingerId)
@@ -655,7 +814,7 @@ ORDER BY UHID", new { take, prefix });
 		// Listen to active LAB readers and AUTH readers used by this installation.
 		return _db.QueryAsync<string>(@"SELECT DISTINCT LTRIM(RTRIM(ConnectTo)) AS SerialNo
 FROM dbo.ActiveNodes
-WHERE NStatus='1' AND Mode IN ('LAB','AUTH') AND ISNULL(LTRIM(RTRIM(ConnectTo)),'')<>''
+WHERE NStatus='1' AND UPPER(LTRIM(RTRIM(Mode))) IN ('LAB','LABT','AUTH') AND ISNULL(LTRIM(RTRIM(ConnectTo)),'')<>''
 ORDER BY SerialNo");
 	}
 
@@ -728,7 +887,7 @@ WHERE verify_type=15 AND terminal_sn IN @serials",
 		oldUhidNo = (oldUhidNo ?? "").Trim();
 		newUhidNo = (newUhidNo ?? "").Trim();
 		if (string.IsNullOrWhiteSpace(oldUhidNo) || string.IsNullOrWhiteSpace(newUhidNo)) return;
-		var rows = await _db.QueryRowsAsync("SELECT fingerid FROM tblFingerId WHERE UhidNo LIKE @p AND UhidNo<>@newUhid", new { p = oldUhidNo + "%", newUhid = newUhidNo });
+		var rows = await _db.QueryRowsAsync("SELECT ISNULL(NULLIF(LTRIM(RTRIM(FaceId)),''), CONVERT(VARCHAR(50), FingerId)) AS fingerid FROM tblFingerId WHERE UhidNo LIKE @p AND UhidNo<>@newUhid", new { p = oldUhidNo + "%", newUhid = newUhidNo });
 		if (rows.Count == 0 || !IsAdmsEnabled()) return;
 		var admsCs = AdmsConnectionString();
 		if (string.IsNullOrWhiteSpace(admsCs)) return;
@@ -786,10 +945,73 @@ WHERE verify_type=15 AND terminal_sn IN @serials",
 		return string.Equals(Convert.ToString(obj ?? ""), "Recipient", StringComparison.OrdinalIgnoreCase);
 	}
 
-	public async Task<string> GetNextPatientUhidAsync()
+	public async Task<string> GetNextPatientUhidAsync(string? unitCode = null)
 	{
-		var obj = await _db.ScalarAsync("SELECT dbo.fn_NextPatientUHID()");
-		return Convert.ToString(obj ?? "").Trim();
+		var code = (unitCode ?? "").Trim();
+		if (code.Length == 0)
+		{
+			var fallback = await _db.ScalarAsync("SELECT dbo.fn_NextPatientUHID()");
+			return Convert.ToString(fallback ?? "").Trim();
+		}
+		// Unit UHID prefix + the unit's number format. Falls back to the old generator when the unit has no UHID prefix.
+		var obj = await _db.ScalarAsync(@"DECLARE @prefix NVARCHAR(20), @fmt NVARCHAR(10), @digits INT, @maxNo INT, @nextNo INT, @numTxt VARCHAR(20);
+SELECT TOP 1 @prefix = NULLIF(LTRIM(RTRIM(ISNULL(U_UhidPrefix,''))),''),
+             @fmt = NULLIF(LTRIM(RTRIM(ISNULL(U_FaceIdFormat,''))),'')
+FROM Unit_Master
+WHERE LTRIM(RTRIM(ISNULL(U_Code,''))) = @unitCode;
+
+IF @prefix IS NULL
+    SELECT dbo.fn_NextPatientUHID() AS Uhid;
+ELSE
+BEGIN
+    SET @digits = CASE @fmt WHEN '2' THEN 2 WHEN '3' THEN 3 WHEN '4' THEN 4 WHEN '5' THEN 5 ELSE 0 END;
+    SELECT @maxNo = MAX(TRY_CONVERT(INT, SUBSTRING(v.Uhid, LEN(@prefix) + 1, 50)))
+    FROM (
+        SELECT LTRIM(RTRIM(ISNULL(UHID,''))) AS Uhid FROM dbo.TBLPATIENT
+        UNION ALL
+        SELECT LTRIM(RTRIM(ISNULL(UhidNo,''))) AS Uhid FROM dbo.tblPreRegistration
+    ) v
+    WHERE v.Uhid LIKE @prefix + '%'
+      AND LEN(v.Uhid) > LEN(@prefix)
+      AND TRY_CONVERT(INT, SUBSTRING(v.Uhid, LEN(@prefix) + 1, 50)) IS NOT NULL;
+    SET @nextNo = ISNULL(@maxNo, 0) + 1;
+    SET @numTxt = CONVERT(VARCHAR(20), @nextNo);
+    IF @digits > 0 AND LEN(@numTxt) < @digits
+        SET @numTxt = RIGHT(REPLICATE('0', @digits) + @numTxt, @digits);
+    SELECT @prefix + @numTxt AS Uhid;
+END", new { unitCode = code });
+		return Convert.ToString(obj ?? "")?.Trim() ?? "";
+	}
+
+	public async Task<string> GetNextFaceIdPreviewAsync(string? unitCode)
+	{
+		var code = (unitCode ?? "").Trim();
+		if (code.Length == 0) return "";
+		// Same prefix/format/number logic as usp_PreRegistration so the preview matches the saved Face ID.
+		var obj = await _db.ScalarAsync(@"DECLARE @prefix NVARCHAR(20), @fmt NVARCHAR(10), @digits INT, @maxNo INT, @nextNo INT, @numTxt VARCHAR(20);
+SELECT TOP 1 @prefix = NULLIF(LTRIM(RTRIM(ISNULL(U_FaceIdprifix,''))),''),
+             @fmt = NULLIF(LTRIM(RTRIM(ISNULL(U_FaceIdFormat,''))),'')
+FROM Unit_Master
+WHERE LTRIM(RTRIM(ISNULL(U_Code,''))) = @unitCode;
+
+IF @prefix IS NULL
+    SELECT '' AS FaceId;
+ELSE
+BEGIN
+    SET @digits = CASE @fmt WHEN '2' THEN 2 WHEN '3' THEN 3 WHEN '4' THEN 4 WHEN '5' THEN 5 ELSE 0 END;
+    SELECT @maxNo = MAX(TRY_CONVERT(INT, SUBSTRING(FaceId, LEN(@prefix) + 1, 50)))
+    FROM tblFingerId
+    WHERE FaceId IS NOT NULL
+      AND FaceId LIKE @prefix + '%'
+      AND LEN(FaceId) > LEN(@prefix)
+      AND TRY_CONVERT(INT, SUBSTRING(FaceId, LEN(@prefix) + 1, 50)) IS NOT NULL;
+    SET @nextNo = ISNULL(@maxNo, 0) + 1;
+    SET @numTxt = CONVERT(VARCHAR(20), @nextNo);
+    IF @digits > 0 AND LEN(@numTxt) < @digits
+        SET @numTxt = RIGHT(REPLICATE('0', @digits) + @numTxt, @digits);
+    SELECT @prefix + @numTxt AS FaceId;
+END", new { unitCode = code });
+		return Convert.ToString(obj ?? "")?.Trim() ?? "";
 	}
 
 	public async Task<int> CreatePatientAsync(Dictionary<string, object?> data)
@@ -863,7 +1085,7 @@ VALUES
 		return null;
 	}
 
-	public async Task<int> SavePreRegistrationsAsync(System.Data.DataTable rows, string createdBy, int refId = 0)
+	public async Task<int> SavePreRegistrationsAsync(System.Data.DataTable rows, string createdBy, int refId = 0, string? unitCode = null)
 	{
 		await using var conn = await _db.OpenAsync();
 		using var cmd = new SqlCommand("usp_PreRegistration", conn) { CommandType = System.Data.CommandType.StoredProcedure };
@@ -871,13 +1093,27 @@ VALUES
 		tvp.SqlDbType = System.Data.SqlDbType.Structured;
 		cmd.Parameters.AddWithValue("@RefId", refId);
 		cmd.Parameters.AddWithValue("@CreatedBy", createdBy ?? "");
+		cmd.Parameters.Add("@UnitCode", System.Data.SqlDbType.VarChar, 50).Value = string.IsNullOrWhiteSpace(unitCode) ? (object)DBNull.Value : unitCode.Trim();
 		var result = await cmd.ExecuteScalarAsync();
 		return Convert.ToInt32(result ?? 0);
 	}
 
-	public async Task<List<Row>> ListPreRegVerificationsAsync(string search = "", string status = "")
+	public async Task<List<Row>> ListPreRegVerificationsAsync(string search = "", string status = "", string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT v.Id, v.Uhid, ISNULL(v.ApproveReject,'Pending') AS ApproveReject, v.CreateDate,\n       v.UpdateDate, v.CreatedBy,\n       ISNULL(p.Name,'') AS PatientName, ISNULL(p.Gender,'') AS Gender, ISNULL(p.Type,'') AS Type,\n       p.RefNo, ISNULL(p.BloodGroup,'') AS BloodGroup, ISNULL(p.MobileNo,'') AS MobileNo\nFROM tblPreRegistrationVerification v\nOUTER APPLY (SELECT TOP 1 * FROM tblPreRegistration p WHERE p.UhidNo = v.Uhid ORDER BY p.Id DESC) p\nWHERE (@search='' OR v.Uhid LIKE '%' + @search + '%' OR p.Name LIKE '%' + @search + '%')\n  AND (@status='' OR ISNULL(v.ApproveReject,'Pending')=@status)\nORDER BY v.Id DESC", new { search, status });
+		return await _db.QueryRowsAsync(@"SELECT v.Id, v.Uhid, ISNULL(v.ApproveReject,'Pending') AS ApproveReject, v.CreateDate,
+       v.UpdateDate, v.CreatedBy,
+       ISNULL(p.Name,'') AS PatientName, ISNULL(p.Gender,'') AS Gender, ISNULL(p.Type,'') AS Type,
+       p.RefNo, ISNULL(p.BloodGroup,'') AS BloodGroup, ISNULL(p.MobileNo,'') AS MobileNo
+FROM tblPreRegistrationVerification v
+OUTER APPLY (
+    SELECT TOP 1 p.*, " + PreRegUnitExpr + @" AS Unitcode
+    FROM tblPreRegistration p
+    " + PreRegUnitSql + @"
+    WHERE p.UhidNo = v.Uhid ORDER BY p.Id DESC) p
+WHERE (@search='' OR v.Uhid LIKE '%' + @search + '%' OR p.Name LIKE '%' + @search + '%')
+  AND (@status='' OR ISNULL(v.ApproveReject,'Pending')=@status)
+  AND (@unitCode IS NULL OR @unitCode = '' OR p.Unitcode = @unitCode)
+ORDER BY v.Id DESC", new { search, status, unitCode });
 	}
 
 	public Task SetPreRegVerificationStatusAsync(int id, string status, string user)
@@ -885,9 +1121,9 @@ VALUES
 		return _db.ExecuteAsync("UPDATE tblPreRegistrationVerification\nSET ApproveReject=@status, UpdateDate=GETDATE(), CreatedBy=@user\nWHERE Id=@id", new { id, status, user });
 	}
 
-	public async Task<List<Row>> ListRegistrationCasesAsync(string search = "")
+	public async Task<List<Row>> ListRegistrationCasesAsync(string search = "", string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT r.RecipientId, r.CaseId, r.Name AS RecipientName, r.UHID AS RecipientUhid,\n       r.Gender, r.BloodGroup, r.DateOfBirth, r.MobileNo, r.CreateDate, r.Unitcode,\n       r.TransplantDate, r.AppointmentDate,\n       d.DonorId, d.Name AS DonorName, d.UHID AS DonorUhid, d.BodyPart, d.Relationship,\n       (SELECT COUNT(*) FROM tblBodyPartRecipientDonor bp WHERE bp.RecipientId=r.RecipientId) AS BodyParts\nFROM tblRecipient r\nOUTER APPLY (SELECT TOP 1 * FROM tblDonor d WHERE d.RecipientId=r.RecipientId ORDER BY d.DonorId DESC) d\nWHERE (@search='' OR r.Name LIKE '%' + @search + '%' OR r.CaseId LIKE '%' + @search + '%'\n       OR r.UHID LIKE '%' + @search + '%')\nORDER BY r.RecipientId DESC", new { search });
+		return await _db.QueryRowsAsync("SELECT r.RecipientId, r.CaseId, r.Name AS RecipientName, r.UHID AS RecipientUhid,\n       r.Gender, r.BloodGroup, r.DateOfBirth, r.MobileNo, r.CreateDate, r.Unitcode,\n       r.TransplantDate, r.AppointmentDate,\n       d.DonorId, d.Name AS DonorName, d.UHID AS DonorUhid, d.BodyPart, d.Relationship,\n       (SELECT COUNT(*) FROM tblBodyPartRecipientDonor bp WHERE bp.RecipientId=r.RecipientId) AS BodyParts\nFROM tblRecipient r\nOUTER APPLY (SELECT TOP 1 * FROM tblDonor d WHERE d.RecipientId=r.RecipientId ORDER BY d.DonorId DESC) d\nWHERE (@search='' OR r.Name LIKE '%' + @search + '%' OR r.CaseId LIKE '%' + @search + '%'\n       OR r.UHID LIKE '%' + @search + '%')\n  AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)\nORDER BY r.RecipientId DESC", new { search, unitCode });
 	}
 
 	public Task<List<Row>> RegistrationUnitsAsync()
@@ -901,11 +1137,11 @@ VALUES
 			? "SELECT DoctorId AS Id, Name FROM tblDoctor WHERE DoctorType IN ('Consultant','Senior Consulatnt') ORDER BY Name"
 			: "SELECT DoctorId AS Id, Name FROM tblDoctor WHERE DoctorType IN ('Physician','Surgeon') ORDER BY Name");
 
-	public Task<Row?> GetRegistrationCaseForEditAsync(string caseId)
-		=> _db.QueryFirstRowAsync("SELECT TOP 1 * FROM tblRecipient WHERE LTRIM(RTRIM(CaseId))=@search OR LTRIM(RTRIM(UHID))=@search ORDER BY RecipientId DESC", new { search = (caseId ?? string.Empty).Trim() });
+	public Task<Row?> GetRegistrationCaseForEditAsync(string caseId, string? unitCode = null)
+		=> _db.QueryFirstRowAsync("SELECT TOP 1 * FROM tblRecipient WHERE (LTRIM(RTRIM(CaseId))=@search OR LTRIM(RTRIM(UHID))=@search) AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(Unitcode)) = @unitCode) ORDER BY RecipientId DESC", new { search = (caseId ?? string.Empty).Trim(), unitCode });
 
-	public Task<List<Row>> RegistrationCaseOptionsAsync()
-		=> _db.QueryRowsAsync("SELECT CaseId, LTRIM(RTRIM(UHID)) AS UhidNo, Name FROM tblRecipient WHERE ISNULL(LTRIM(RTRIM(CaseId)),'')<>'' AND ISNULL(LTRIM(RTRIM(UHID)),'')<>'' ORDER BY RecipientId DESC");
+	public Task<List<Row>> RegistrationCaseOptionsAsync(string? unitCode = null)
+		=> _db.QueryRowsAsync("SELECT CaseId, LTRIM(RTRIM(UHID)) AS UhidNo, Name FROM tblRecipient WHERE ISNULL(LTRIM(RTRIM(CaseId)),'')<>'' AND ISNULL(LTRIM(RTRIM(UHID)),'')<>'' AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(Unitcode)) = @unitCode) ORDER BY RecipientId DESC", new { unitCode });
 
 	public Task<List<Row>> GetRegistrationDonorsForEditAsync(string caseId)
 		=> _db.QueryRowsAsync(@"SELECT d.DonorId, d.Name, d.UHID, d.Gender, d.DateOfBirth, d.BloodGroup,
@@ -1078,9 +1314,9 @@ WHERE CaseId=@caseId AND UHID=@uhid", new
 		return await _db.QueryRowsAsync("SELECT NextOfKinId, CaseId, UHID, Name, Relationship, AdharNo, MobileNo,\n       ResidentialPhoneNo, ElectionCarNo, PanNo, DrivingLicienceNo, PassportNo, EmailId, Address,\n       Nationality, State, Pincode\nFROM tblNextOfKin WHERE CaseId=@caseId ORDER BY NextOfKinId", new { caseId });
 	}
 
-	public async Task<List<Row>> ListAuthorisationsAsync(string search = "", string status = "")
+	public async Task<List<Row>> ListAuthorisationsAsync(string search = "", string status = "", string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT a.Id, a.CaseId, a.Uhid, ISNULL(a.ApproveReject,'Pending') AS ApproveReject,\n       a.CreateDate, a.UpdateDate, a.CreatedBy,\n       ISNULL(r.Name,'') AS RecipientName, ISNULL(r.Gender,'') AS Gender,\n       ISNULL(r.BloodGroup,'') AS BloodGroup,\n       (SELECT TOP 1 d.Name FROM tblDonor d WHERE TRY_CAST(d.CaseId AS int)=a.CaseId) AS DonorName\nFROM tblAuthorisation a\nLEFT JOIN tblRecipient r ON TRY_CAST(r.CaseId AS int)=a.CaseId\nWHERE (@search='' OR a.Uhid LIKE '%' + @search + '%' OR r.Name LIKE '%' + @search + '%'\n       OR CAST(a.CaseId AS varchar(30)) LIKE '%' + @search + '%')\n  AND (@status='' OR ISNULL(a.ApproveReject,'Pending')=@status)\nORDER BY a.Id DESC", new { search, status });
+		return await _db.QueryRowsAsync("SELECT a.Id, a.CaseId, a.Uhid, ISNULL(a.ApproveReject,'Pending') AS ApproveReject,\n       a.CreateDate, a.UpdateDate, a.CreatedBy,\n       ISNULL(r.Name,'') AS RecipientName, ISNULL(r.Gender,'') AS Gender,\n       ISNULL(r.BloodGroup,'') AS BloodGroup,\n       (SELECT TOP 1 d.Name FROM tblDonor d WHERE TRY_CAST(d.CaseId AS int)=a.CaseId) AS DonorName\nFROM tblAuthorisation a\nLEFT JOIN tblRecipient r ON TRY_CAST(r.CaseId AS int)=a.CaseId\nWHERE (@search='' OR a.Uhid LIKE '%' + @search + '%' OR r.Name LIKE '%' + @search + '%'\n       OR CAST(a.CaseId AS varchar(30)) LIKE '%' + @search + '%')\n  AND (@status='' OR ISNULL(a.ApproveReject,'Pending')=@status)\n  AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)\nORDER BY a.Id DESC", new { search, status, unitCode });
 	}
 
 	public Task SetAuthorisationStatusAsync(int id, string status, string user)
@@ -1088,7 +1324,7 @@ WHERE CaseId=@caseId AND UHID=@uhid", new
 		return _db.ExecuteAsync("UPDATE tblAuthorisation SET ApproveReject=@status, UpdateDate=GETDATE(), CreatedBy=@user WHERE Id=@id", new { id, status, user });
 	}
 
-	public Task<List<Row>> SearchAuthorisationUhidSuggestionsAsync(string prefix, int take = 8)
+	public Task<List<Row>> SearchAuthorisationUhidSuggestionsAsync(string prefix, int take = 8, string? unitCode = null)
 	{
 		prefix = (prefix ?? "").Trim();
 		if (prefix.Length < 2) return Task.FromResult(new List<Row>());
@@ -1101,14 +1337,15 @@ FROM tblAuthorisation a
 LEFT JOIN tblRecipient r ON TRY_CAST(r.CaseId AS int) = a.CaseId
 WHERE ISNULL(LTRIM(RTRIM(a.Uhid)), '') <> ''
   AND LTRIM(RTRIM(a.Uhid)) LIKE '%' + @prefix + '%'
+  AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)
 GROUP BY LTRIM(RTRIM(a.Uhid))
 ORDER BY CASE WHEN LTRIM(RTRIM(a.Uhid)) LIKE @prefix + '%' THEN 0 ELSE 1 END, MAX(a.Id) DESC",
-			new { take, prefix });
+			new { take, prefix, unitCode });
 	}
 
 	// ---- Authorisation page (legacy Admin/Authorization.aspx) ----
 
-	public Task<List<Row>> ListOpenCasesAsync(int take = 5000)
+	public Task<List<Row>> ListOpenCasesAsync(int take = 5000, string? unitCode = null)
 	{
 		// Legacy ddlCaseId: every open case with its recipient/donor UHIDs.
 		return _db.QueryRowsAsync(@"SELECT TOP (@take) r.CaseId,
@@ -1116,10 +1353,11 @@ ORDER BY CASE WHEN LTRIM(RTRIM(a.Uhid)) LIKE @prefix + '%' THEN 0 ELSE 1 END, MA
     r.Name
 FROM tblRecipient r
 WHERE UPPER(LTRIM(RTRIM(ISNULL(r.CaseStatus, '')))) = 'OPEN'
-ORDER BY TRY_CAST(r.CaseId AS int) DESC", new { take });
+  AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)
+ORDER BY TRY_CAST(r.CaseId AS int) DESC", new { take, unitCode });
 	}
 
-	public Task<List<Row>> SearchOpenCaseSuggestionsAsync(string prefix, int take = 8)
+	public Task<List<Row>> SearchOpenCaseSuggestionsAsync(string prefix, int take = 8, string? unitCode = null)
 	{
 		prefix = (prefix ?? "").Trim();
 		if (prefix.Length < 2) return Task.FromResult(new List<Row>());
@@ -1132,12 +1370,14 @@ ORDER BY TRY_CAST(r.CaseId AS int) DESC", new { take });
     SELECT r.CaseId, r.Name
     FROM tblRecipient r
     WHERE UPPER(LTRIM(RTRIM(ISNULL(r.CaseStatus, '')))) = 'OPEN'
+      AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)
       AND (CAST(r.CaseId AS varchar(30)) LIKE @prefix + '%' OR r.UHID LIKE @prefix + '%')
     UNION
     SELECT r.CaseId, r.Name
     FROM tblDonor d
     JOIN tblRecipient r ON r.CaseId = d.CaseId
     WHERE UPPER(LTRIM(RTRIM(ISNULL(r.CaseStatus, '')))) = 'OPEN'
+      AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)
       AND d.UHID LIKE @prefix + '%'
 )
 SELECT TOP (@take) m.CaseId,
@@ -1145,10 +1385,10 @@ SELECT TOP (@take) m.CaseId,
     m.Name
 FROM matches m
 JOIN tblRecipient r ON r.CaseId = m.CaseId
-ORDER BY TRY_CAST(m.CaseId AS int) DESC", new { take, prefix });
+ORDER BY TRY_CAST(m.CaseId AS int) DESC", new { take, prefix, unitCode });
 	}
 
-	public Task<Row?> FindOpenCaseAsync(string value)
+	public Task<Row?> FindOpenCaseAsync(string value, string? unitCode = null)
 	{
 		value = (value ?? "").Trim();
 		if (string.IsNullOrWhiteSpace(value)) return Task.FromResult<Row?>(null);
@@ -1161,19 +1401,22 @@ FROM (
     FROM tblRecipient r
     WHERE CAST(r.CaseId AS varchar(30)) = @value
       AND UPPER(LTRIM(RTRIM(ISNULL(r.CaseStatus, '')))) = 'OPEN'
+      AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)
     UNION ALL
     SELECT r.CaseId, r.Name, 1
     FROM tblRecipient r
     WHERE r.UHID = @value
       AND UPPER(LTRIM(RTRIM(ISNULL(r.CaseStatus, '')))) = 'OPEN'
+      AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)
     UNION ALL
     SELECT r.CaseId, r.Name, 2
     FROM tblDonor d
     JOIN tblRecipient r ON r.CaseId = d.CaseId
     WHERE d.UHID = @value
       AND UPPER(LTRIM(RTRIM(ISNULL(r.CaseStatus, '')))) = 'OPEN'
+      AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)
 ) x
-ORDER BY x.MatchOrder", new { value });
+ORDER BY x.MatchOrder", new { value, unitCode });
 	}
 
 	public Task<List<Row>> GetAuthorisationTransplantsAsync(string caseId)
@@ -1437,9 +1680,9 @@ VALUES (GETDATE(), 'OT_Verifiation', @user, @clientIp, @caseId, @donorId)", new 
 		return true;
 	}
 
-	public async Task<List<Row>> ListCounsellingAsync(string search = "")
+	public async Task<List<Row>> ListCounsellingAsync(string search = "", string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT c.CounsellingId, c.CounsellorName, c.CounsellingDate, c.UhidNo, c.CreatDate, c.UpdateDate,\n       c.CreatedBy, c.RecipientId, c.DonorId,\n       ISNULL(r.Name,'') AS RecipientName, ISNULL(r.BloodGroup,'') AS BloodGroup,\n       ISNULL(d.Name,'') AS DonorName, ISNULL(d.BodyPart,'') AS BodyPart,\n       (SELECT COUNT(*) FROM tblWitness w WHERE w.CounsellingId=c.CounsellingId) AS Witnesses\nFROM tblCounselling c\nLEFT JOIN tblRecipient r ON r.RecipientId=c.RecipientId\nLEFT JOIN tblDonor d ON d.DonorId=c.DonorId\nWHERE (@search='' OR c.UhidNo LIKE '%' + @search + '%' OR r.Name LIKE '%' + @search + '%'\n       OR c.CounsellorName LIKE '%' + @search + '%')\nORDER BY c.CounsellingId DESC", new { search });
+		return await _db.QueryRowsAsync("SELECT c.CounsellingId, c.CounsellorName, c.CounsellingDate, c.UhidNo, c.CreatDate, c.UpdateDate,\n       c.CreatedBy, c.RecipientId, c.DonorId,\n       ISNULL(r.Name,'') AS RecipientName, ISNULL(r.BloodGroup,'') AS BloodGroup,\n       ISNULL(d.Name,'') AS DonorName, ISNULL(d.BodyPart,'') AS BodyPart,\n       (SELECT COUNT(*) FROM tblWitness w WHERE w.CounsellingId=c.CounsellingId) AS Witnesses\nFROM tblCounselling c\nLEFT JOIN tblRecipient r ON r.RecipientId=c.RecipientId\nLEFT JOIN tblDonor d ON d.DonorId=c.DonorId\nWHERE (@search='' OR c.UhidNo LIKE '%' + @search + '%' OR r.Name LIKE '%' + @search + '%'\n       OR c.CounsellorName LIKE '%' + @search + '%')\n  AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)\nORDER BY c.CounsellingId DESC", new { search, unitCode });
 	}
 
 	// ---- Counselling page (legacy Admin/ManageCounselling.aspx) ----
@@ -1563,19 +1806,44 @@ WHERE CaseId=@caseId AND Uhid=@uhid AND Stage='CON' AND ApproveReject='Approved'
 			}, CommandType.StoredProcedure);
 	}
 
-	public async Task<List<Row>> ListOtVerificationAsync(string search = "")
+	public async Task<List<Row>> ListOtVerificationAsync(string search = "", string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT r.RecipientId, r.CaseId, r.Name AS RecipientName, r.UHID, r.BloodGroup,\n       r.TransplantDate, r.CreateDate, r.Unitcode,\n       ISNULL(d.Name,'') AS DonorName, ISNULL(d.BodyPart,'') AS BodyPart,\n       d.TransplantDate AS DonorTransplantDate\nFROM tblRecipient r\nOUTER APPLY (SELECT TOP 1 * FROM tblDonor d WHERE d.RecipientId=r.RecipientId ORDER BY d.DonorId DESC) d\nWHERE r.TransplantDate IS NOT NULL\n  AND (@search='' OR r.Name LIKE '%' + @search + '%' OR r.CaseId LIKE '%' + @search + '%')\nORDER BY r.TransplantDate DESC", new { search });
+		return await _db.QueryRowsAsync("SELECT r.RecipientId, r.CaseId, r.Name AS RecipientName, r.UHID, r.BloodGroup,\n       r.TransplantDate, r.CreateDate, r.Unitcode,\n       ISNULL(d.Name,'') AS DonorName, ISNULL(d.BodyPart,'') AS BodyPart,\n       d.TransplantDate AS DonorTransplantDate\nFROM tblRecipient r\nOUTER APPLY (SELECT TOP 1 * FROM tblDonor d WHERE d.RecipientId=r.RecipientId ORDER BY d.DonorId DESC) d\nWHERE r.TransplantDate IS NOT NULL\n  AND (@search='' OR r.Name LIKE '%' + @search + '%' OR r.CaseId LIKE '%' + @search + '%')\n  AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)\nORDER BY r.TransplantDate DESC", new { search, unitCode });
 	}
 
-	public async Task<List<Row>> ListChecklistAsync(string search = "")
+	public async Task<List<Row>> ListChecklistAsync(string search = "", string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT v.Id, v.Uhid, ISNULL(v.ApproveReject,'Pending') AS ApproveReject, v.CreateDate,\n       v.UpdateDate, v.CreatedBy,\n       ISNULL(p.Name,'') AS PatientName, ISNULL(p.Type,'') AS Type,\n       (SELECT COUNT(*) FROM tblUploadedDocuments u WHERE u.UhidNo=v.Uhid) AS UploadedDocs\nFROM tblPreRegistrationVerification v\nOUTER APPLY (SELECT TOP 1 * FROM tblPreRegistration p WHERE p.UhidNo=v.Uhid ORDER BY p.Id DESC) p\nWHERE (@search='' OR v.Uhid LIKE '%' + @search + '%' OR p.Name LIKE '%' + @search + '%')\nORDER BY v.Id DESC", new { search });
+		return await _db.QueryRowsAsync(@"SELECT v.Id, v.Uhid, ISNULL(v.ApproveReject,'Pending') AS ApproveReject, v.CreateDate,
+       v.UpdateDate, v.CreatedBy,
+       ISNULL(p.Name,'') AS PatientName, ISNULL(p.Type,'') AS Type,
+       (SELECT COUNT(*) FROM tblUploadedDocuments u WHERE u.UhidNo=v.Uhid) AS UploadedDocs
+FROM tblPreRegistrationVerification v
+OUTER APPLY (
+    SELECT TOP 1 p.*, " + PreRegUnitExpr + @" AS Unitcode
+    FROM tblPreRegistration p
+    " + PreRegUnitSql + @"
+    WHERE p.UhidNo = v.Uhid ORDER BY p.Id DESC) p
+WHERE (@search='' OR v.Uhid LIKE '%' + @search + '%' OR p.Name LIKE '%' + @search + '%')
+  AND (@unitCode IS NULL OR @unitCode = '' OR p.Unitcode = @unitCode)
+ORDER BY v.Id DESC", new { search, unitCode });
 	}
 
-	public async Task<List<Row>> ListUploadedDocumentsAsync(string search = "")
+	public async Task<List<Row>> ListUploadedDocumentsAsync(string search = "", string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT u.UploadedDocumentId, u.CaseId, u.UhidNo, u.DocumentType,\n       ISNULL(dt.DocumentName,'') AS DocumentTypeName, u.DocumentName, u.DocumentNo,\n       u.IssuingAuthority, u.PlaceOfIssue, u.DateOfIssue, u.RecipientOrDonor,\n       u.DocumentPath, u.CreateDate, u.CreatedBy\nFROM tblUploadedDocuments u\nLEFT JOIN tblDocumentTypes dt ON dt.DocumentId=u.DocumentType\nWHERE (@search='' OR u.CaseId LIKE '%' + @search + '%' OR u.UhidNo LIKE '%' + @search + '%'\n       OR u.DocumentName LIKE '%' + @search + '%')\nORDER BY u.UploadedDocumentId DESC", new { search });
+		return await _db.QueryRowsAsync(@"SELECT u.UploadedDocumentId, u.CaseId, u.UhidNo, u.DocumentType,
+       ISNULL(dt.DocumentName,'') AS DocumentTypeName, u.DocumentName, u.DocumentNo,
+       u.IssuingAuthority, u.PlaceOfIssue, u.DateOfIssue, u.RecipientOrDonor,
+       u.DocumentPath, u.CreateDate, u.CreatedBy,
+       r.Unitcode AS Unitcode
+FROM tblUploadedDocuments u
+LEFT JOIN tblDocumentTypes dt ON dt.DocumentId=u.DocumentType
+OUTER APPLY (SELECT TOP 1 r.Unitcode FROM tblRecipient r
+             WHERE CAST(r.CaseId AS varchar(30)) = CAST(u.CaseId AS varchar(30)) OR r.UHID = u.UhidNo
+             ORDER BY CASE WHEN CAST(r.CaseId AS varchar(30)) = CAST(u.CaseId AS varchar(30)) THEN 0 ELSE 1 END) r
+WHERE (@search='' OR u.CaseId LIKE '%' + @search + '%' OR u.UhidNo LIKE '%' + @search + '%'
+       OR u.DocumentName LIKE '%' + @search + '%')
+  AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)
+ORDER BY u.UploadedDocumentId DESC", new { search, unitCode });
 	}
 
 	public async Task AddUploadedDocumentAsync(string caseId, string uhid, int documentType, string documentName, string? documentNo, string? authority, string? place, DateTime? issued, string party, string user)
@@ -1690,11 +1958,12 @@ WHERE CaseId=@caseId AND Uhid=@uhid AND Stage='CON' AND ApproveReject='Approved'
 		return Convert.ToString((await _db.ScalarAsync("SELECT ISNULL(MAX(CONVERT(INT,ISNULL(NodeID,0))),0)+1 FROM ActiveNodes")) ?? "1") ?? "1";
 	}
 
-	public async Task SaveDeviceAsync(string nodeId, string? nodeName, string? status, string? port, string? serialNo, string? ip, string? mode, bool isNew)
+	public async Task SaveDeviceAsync(string nodeId, string? nodeName, string? status, string? port, string? serialNo, string? ip, string? mode, bool isNew, string? unitCode = null)
 	{
 		nodeId = (nodeId ?? "").Trim();
 		nodeName = (nodeName ?? "").Trim();
 		serialNo = (serialNo ?? "").Trim();
+		unitCode = (unitCode ?? "").Trim();
 		ip = string.IsNullOrWhiteSpace(ip) ? "0.0.0.0" : ip.Trim();
 		port = string.IsNullOrWhiteSpace(port) ? "4370" : port.Trim();
 		mode = string.IsNullOrWhiteSpace(mode) ? "N/A" : mode.Trim();
@@ -1708,9 +1977,9 @@ WHERE CaseId=@caseId AND Uhid=@uhid AND Stage='CON' AND ApproveReject='Approved'
 			if (Convert.ToInt32(dup ?? 0) > 0) throw new InvalidOperationException("Serial no. already given to some other device.");
 		}
 		if (num == 0)
-			await _db.ExecuteAsync("INSERT INTO ActiveNodes (NodeID, NodeName, NStatus, HexD, ConnectTo, IP, Mode, SerialNo) VALUES (@nodeId, @nodeName, @status, @port, @serialNo, @ip, @mode, @serialNo)", new { nodeId, nodeName, status, port, serialNo, ip, mode });
+			await _db.ExecuteAsync("INSERT INTO ActiveNodes (NodeID, NodeName, NStatus, HexD, ConnectTo, IP, Mode, SerialNo, UnitCode) VALUES (@nodeId, @nodeName, @status, @port, @serialNo, @ip, @mode, @serialNo, @unitCode)", new { nodeId, nodeName, status, port, serialNo, ip, mode, unitCode = (string.IsNullOrWhiteSpace(unitCode) ? null : unitCode) });
 		else
-			await _db.ExecuteAsync("UPDATE ActiveNodes SET NodeName=@nodeName, NStatus=@status, HexD=@port, ConnectTo=@serialNo, IP=@ip, Mode=@mode, SerialNo=@serialNo WHERE NodeID=@nodeId", new { nodeId, nodeName, status, port, serialNo, ip, mode });
+			await _db.ExecuteAsync("UPDATE ActiveNodes SET NodeName=@nodeName, NStatus=@status, HexD=@port, ConnectTo=@serialNo, IP=@ip, Mode=@mode, SerialNo=@serialNo, UnitCode=@unitCode WHERE NodeID=@nodeId", new { nodeId, nodeName, status, port, serialNo, ip, mode, unitCode = (string.IsNullOrWhiteSpace(unitCode) ? null : unitCode) });
 	}
 
 	public Task DeleteDeviceAsync(string nodeId)
@@ -1844,44 +2113,61 @@ LEFT JOIN tblDesignation dg ON dg.DesignationId=d.DesignationId");
 			new { Id = id, CommandName = commandName }, CommandType.StoredProcedure);
 	}
 
-	public Task<List<Row>> BloodGroupSummaryAsync()
+	public Task<List<Row>> BloodGroupSummaryAsync(string? unitCode = null)
 	{
-		return _db.QueryRowsAsync("SELECT ISNULL(NULLIF(BloodGroup,''),'(unknown)') AS BloodGroup, COUNT(*) AS Cnt\nFROM tblRecipient GROUP BY BloodGroup ORDER BY Cnt DESC");
+		return _db.QueryRowsAsync("SELECT ISNULL(NULLIF(BloodGroup,''),'(unknown)') AS BloodGroup, COUNT(*) AS Cnt\nFROM tblRecipient\nWHERE (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(Unitcode)) = @unitCode)\nGROUP BY BloodGroup ORDER BY Cnt DESC", new { unitCode });
 	}
 
-	public async Task<List<Row>> ListBloodVerificationsAsync(string search = "")
+	public async Task<List<Row>> ListBloodVerificationsAsync(string search = "", string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT Id, CaseId, Uhid, ISNULL(ApproveReject,'Pending') AS ApproveReject, CreateDate, UpdateDate, CreatedBy\nFROM tblBloodLabVerification\nWHERE (@search='' OR Uhid LIKE '%' + @search + '%' OR CaseId LIKE '%' + @search + '%')\nORDER BY Id DESC", new { search });
+		return await _db.QueryRowsAsync(@"SELECT v.Id, v.CaseId, v.Uhid, ISNULL(v.ApproveReject,'Pending') AS ApproveReject, v.CreateDate, v.UpdateDate, v.CreatedBy
+FROM tblBloodLabVerification v
+OUTER APPLY (SELECT TOP 1 r.Unitcode FROM tblRecipient r
+             WHERE CAST(r.CaseId AS varchar(30)) = CAST(v.CaseId AS varchar(30)) OR r.UHID = v.Uhid
+             ORDER BY CASE WHEN CAST(r.CaseId AS varchar(30)) = CAST(v.CaseId AS varchar(30)) THEN 0 ELSE 1 END) r
+WHERE (@search='' OR v.Uhid LIKE '%' + @search + '%' OR v.CaseId LIKE '%' + @search + '%')
+  AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)
+ORDER BY v.Id DESC", new { search, unitCode });
 	}
 
-	public async Task<List<Row>> ListLabTestingAsync(string search = "")
+	public async Task<List<Row>> ListLabTestingAsync(string search = "", string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT v.Id, v.Uhid, ISNULL(v.ApproveReject,'Pending') AS ApproveReject, v.CreateDate, v.CreatedBy,\n       ISNULL(p.Name,'') AS PatientName, ISNULL(p.Type,'') AS Type, ISNULL(p.BloodGroup,'') AS BloodGroup\nFROM tblBloodLabVerification v\nOUTER APPLY (SELECT TOP 1 * FROM tblPreRegistration p WHERE p.UhidNo=v.Uhid ORDER BY p.Id DESC) p\nWHERE (@search='' OR v.Uhid LIKE '%' + @search + '%' OR p.Name LIKE '%' + @search + '%')\nORDER BY v.Id DESC", new { search });
+		return await _db.QueryRowsAsync(@"SELECT v.Id, v.Uhid, ISNULL(v.ApproveReject,'Pending') AS ApproveReject, v.CreateDate, v.CreatedBy,
+       ISNULL(p.Name,'') AS PatientName, ISNULL(p.Type,'') AS Type, ISNULL(p.BloodGroup,'') AS BloodGroup
+FROM tblBloodLabVerification v
+OUTER APPLY (
+    SELECT TOP 1 p.*, " + PreRegUnitExpr + @" AS Unitcode
+    FROM tblPreRegistration p
+    " + PreRegUnitSql + @"
+    WHERE p.UhidNo = v.Uhid ORDER BY p.Id DESC) p
+WHERE (@search='' OR v.Uhid LIKE '%' + @search + '%' OR p.Name LIKE '%' + @search + '%')
+  AND (@unitCode IS NULL OR @unitCode = '' OR p.Unitcode = @unitCode)
+ORDER BY v.Id DESC", new { search, unitCode });
 	}
 
-	public async Task<List<Row>> ListAppointmentsAsync(string search = "")
+	public async Task<List<Row>> ListAppointmentsAsync(string search = "", string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT r.RecipientId, r.CaseId, r.Name AS RecipientName, r.UHID, r.MobileNo,\n       r.AppointmentDate, r.IsAppointmentMailSent, r.CreateDate\nFROM tblRecipient r\nWHERE r.AppointmentDate IS NOT NULL\n  AND (@search='' OR r.Name LIKE '%' + @search + '%' OR r.CaseId LIKE '%' + @search + '%')\nORDER BY r.AppointmentDate DESC", new { search });
+		return await _db.QueryRowsAsync("SELECT r.RecipientId, r.CaseId, r.Name AS RecipientName, r.UHID, r.MobileNo,\n       r.AppointmentDate, r.IsAppointmentMailSent, r.CreateDate\nFROM tblRecipient r\nWHERE r.AppointmentDate IS NOT NULL\n  AND (@search='' OR r.Name LIKE '%' + @search + '%' OR r.CaseId LIKE '%' + @search + '%')\n  AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)\nORDER BY r.AppointmentDate DESC", new { search, unitCode });
 	}
 
-	public async Task<List<Row>> SearchCasesAsync(string caseId, string name, DateTime? from, DateTime? to)
+	public async Task<List<Row>> SearchCasesAsync(string caseId, string name, DateTime? from, DateTime? to, string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT r.CaseId, r.Name AS RecipientName, r.UHID, r.Gender, r.BloodGroup, r.DateOfBirth,\n       r.MobileNo, r.CreateDate, r.Unitcode, r.TransplantDate,\n       ISNULL(d.Name,'') AS DonorName, ISNULL(d.BodyPart,'') AS BodyPart,\n       ISNULL(d.Relationship,'') AS Relationship,\n       (SELECT COUNT(*) FROM tblBodyPartRecipientDonor bp WHERE bp.RecipientId=r.RecipientId) AS BodyParts\nFROM tblRecipient r\nOUTER APPLY (SELECT TOP 1 * FROM tblDonor d WHERE d.RecipientId=r.RecipientId ORDER BY d.DonorId DESC) d\nWHERE (@caseId='' OR r.CaseId LIKE '%' + @caseId + '%')\n  AND (@name='' OR r.Name LIKE '%' + @name + '%')\n  AND (@from IS NULL OR r.CreateDate >= @from)\n  AND (@to IS NULL OR r.CreateDate < DATEADD(day,1,@to))\nORDER BY r.CreateDate DESC", new { caseId, name, from, to });
+		return await _db.QueryRowsAsync("SELECT r.CaseId, r.Name AS RecipientName, r.UHID, r.Gender, r.BloodGroup, r.DateOfBirth,\n       r.MobileNo, r.CreateDate, r.Unitcode, r.TransplantDate,\n       ISNULL(d.Name,'') AS DonorName, ISNULL(d.BodyPart,'') AS BodyPart,\n       ISNULL(d.Relationship,'') AS Relationship,\n       (SELECT COUNT(*) FROM tblBodyPartRecipientDonor bp WHERE bp.RecipientId=r.RecipientId) AS BodyParts\nFROM tblRecipient r\nOUTER APPLY (SELECT TOP 1 * FROM tblDonor d WHERE d.RecipientId=r.RecipientId ORDER BY d.DonorId DESC) d\nWHERE (@caseId='' OR r.CaseId LIKE '%' + @caseId + '%')\n  AND (@name='' OR r.Name LIKE '%' + @name + '%')\n  AND (@from IS NULL OR r.CreateDate >= @from)\n  AND (@to IS NULL OR r.CreateDate < DATEADD(day,1,@to))\n  AND (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)\nORDER BY r.CreateDate DESC", new { caseId, name, from, to, unitCode });
 	}
 
-	public async Task<List<Row>> MonthlyRegistrationsAsync()
+	public async Task<List<Row>> MonthlyRegistrationsAsync(string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT YEAR(CreateDate) AS Yr, MONTH(CreateDate) AS Mn,\n       FORMAT(DATEFROMPARTS(YEAR(CreateDate),MONTH(CreateDate),1),'MMM yyyy') AS MonthLabel,\n       COUNT(*) AS Cnt\nFROM tblRecipient\nGROUP BY YEAR(CreateDate), MONTH(CreateDate)\nORDER BY Yr DESC, Mn DESC");
+		return await _db.QueryRowsAsync("SELECT YEAR(CreateDate) AS Yr, MONTH(CreateDate) AS Mn,\n       FORMAT(DATEFROMPARTS(YEAR(CreateDate),MONTH(CreateDate),1),'MMM yyyy') AS MonthLabel,\n       COUNT(*) AS Cnt\nFROM tblRecipient\nWHERE (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(Unitcode)) = @unitCode)\nGROUP BY YEAR(CreateDate), MONTH(CreateDate)\nORDER BY Yr DESC, Mn DESC", new { unitCode });
 	}
 
-	public async Task<List<Row>> MrdByBodyPartAsync()
+	public async Task<List<Row>> MrdByBodyPartAsync(string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT ISNULL(b.BodyPart,'(unknown)') AS BodyPart, COUNT(*) AS Cnt\nFROM tblBodyPartRecipientDonor rp\nLEFT JOIN tblBodyPart b ON b.BodyPartId=rp.BodyPartId\nGROUP BY b.BodyPart\nORDER BY Cnt DESC");
+		return await _db.QueryRowsAsync("SELECT ISNULL(b.BodyPart,'(unknown)') AS BodyPart, COUNT(*) AS Cnt\nFROM tblBodyPartRecipientDonor rp\nLEFT JOIN tblBodyPart b ON b.BodyPartId=rp.BodyPartId\nLEFT JOIN tblRecipient r ON r.RecipientId=rp.RecipientId\nWHERE (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(r.Unitcode)) = @unitCode)\nGROUP BY b.BodyPart\nORDER BY Cnt DESC", new { unitCode });
 	}
 
-	public async Task<List<Row>> MrdByGenderAsync()
+	public async Task<List<Row>> MrdByGenderAsync(string? unitCode = null)
 	{
-		return await _db.QueryRowsAsync("SELECT ISNULL(NULLIF(Gender,''),'(unknown)') AS Gender, COUNT(*) AS Cnt\nFROM tblRecipient GROUP BY Gender ORDER BY Cnt DESC");
+		return await _db.QueryRowsAsync("SELECT ISNULL(NULLIF(Gender,''),'(unknown)') AS Gender, COUNT(*) AS Cnt\nFROM tblRecipient\nWHERE (@unitCode IS NULL OR @unitCode = '' OR LTRIM(RTRIM(Unitcode)) = @unitCode)\nGROUP BY Gender ORDER BY Cnt DESC", new { unitCode });
 	}
 
 	public async Task<List<Row>> ReportCatalogAsync()

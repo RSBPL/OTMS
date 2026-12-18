@@ -6,26 +6,22 @@
 @inject AuthenticationStateProvider AuthProvider
 @inject IHttpContextAccessor HttpContextAccessor
 @inject ToastService Toasts
+@inject UnitAccessService Units
 
 <PageTitle>Pre-Registration Verification - OTMS</PageTitle>
 
 <div class="prv-page">
-    <PageHeader Title="Pre-Registration Verification" Subtitle="Verify a patient's Face ID against an active registration machine.">
+    <PageHeader Title="Pre-Registration Verification">
         <Actions>
             <span class="prv-device-mode"><i class="bi bi-cpu" aria-hidden="true"></i> @DeviceMode</span>
         </Actions>
     </PageHeader>
 
     <section class="prv-search-card">
-        <div class="prv-search-heading">
-            <span class="prv-search-icon"><i class="bi bi-fingerprint" aria-hidden="true"></i></span>
-            <div>
-                <h2>Find pre-registrations</h2>
-                <p>Search by UHID, then ask the patient to scan their face at an active machine.</p>
-            </div>
-        </div>
-
         <div class="row g-3 align-items-end">
+            <div class="col-md-4 col-lg-3">
+                <UnitFilter OnChanged="OnUnitChangedAsync" Bare="true" />
+            </div>
             <div class="col-md-4 col-lg-3">
                 <label class="form-label prv-label" for="verificationUhid">UHID Number</label>
                 <div class="pr-autocomplete">
@@ -208,7 +204,7 @@
                             </div>
                         }
 
-                        <div class="prv-card-footer">
+                       @*  <div class="prv-card-footer">
                             @if (!hasFaceId)
                             {
                                 <span class="prv-unavailable"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> No Face ID is linked to this registration.</span>
@@ -221,7 +217,7 @@
                             {
                                 <span class="prv-verify-hint"><i class="bi bi-info-circle" aria-hidden="true"></i> Ask the patient to scan their face on the reader.</span>
                             }
-                        </div>
+                        </div> *@
                     </article>
                 }
             </div>
@@ -270,6 +266,14 @@
     {
         var state = await AuthProvider.GetAuthenticationStateAsync();
         _user = state.User.Identity?.Name ?? "system";
+        await Units.EnsureLoadedAsync();
+    }
+
+    private void OnUnitChangedAsync()
+    {
+        _results.Clear();
+        _hasSearched = false;
+        _uhidSuggestions.Clear();
     }
 
     private async Task SearchAsync()
@@ -293,7 +297,7 @@
         _missingPatientPhotos.Clear();
         try
         {
-            _results = await Repo.ListPreRegistrationFingerVerificationHistoryAsync(uhid, _includeAllUhid);
+            _results = await Repo.ListPreRegistrationFingerVerificationHistoryAsync(uhid, _includeAllUhid, Units.SelectedUnit);
             if (_results.Count == 0)
                 Toasts.ShowWarning("No pre-registration records found for this UHID.");
         }
@@ -401,7 +405,7 @@
         {
             await Task.Delay(220);
             if (request != _uhidSuggestionRequest || prefix != _uhid.Trim()) return;
-            var matches = await Repo.SearchPatientUhidSuggestionsAsync(prefix);
+            var matches = await Repo.SearchPatientUhidSuggestionsAsync(prefix, 8, Units.SelectedUnit);
             if (request != _uhidSuggestionRequest || prefix != _uhid.Trim()) return;
             _uhidSuggestions = matches;
             _showUhidSuggestions = true;
@@ -461,7 +465,7 @@
     {
         try
         {
-            _results = await Repo.ListPreRegistrationFingerVerificationHistoryAsync(_lastSearchedUhid, _includeAllUhid);
+            _results = await Repo.ListPreRegistrationFingerVerificationHistoryAsync(_lastSearchedUhid, _includeAllUhid, Units.SelectedUnit);
         }
         catch
         {

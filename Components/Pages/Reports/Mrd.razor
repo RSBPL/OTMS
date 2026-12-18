@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @rendermode InteractiveServer
 @inject OtmsRepository Repo
+@inject UnitAccessService Units
 
 <PageTitle>MRD Data - OTMS</PageTitle>
 
@@ -10,6 +11,8 @@
         <a class="btn btn-outline-primary" href="/reports/search">Case search</a>
     </Actions>
 </PageHeader>
+
+<UnitFilter OnChanged="OnUnitChangedAsync" />
 
 <div class="row g-3">
     <div class="col-lg-6">
@@ -97,9 +100,22 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _bodyParts = await Repo.MrdByBodyPartAsync();
-        _genders = await Repo.MrdByGenderAsync();
-        _months = await Repo.MonthlyRegistrationsAsync();
+        await Units.EnsureLoadedAsync();
+        await LoadAsync();
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var unit = Units.SelectedUnit;
+        _bodyParts = await Repo.MrdByBodyPartAsync(unit);
+        _genders = await Repo.MrdByGenderAsync(unit);
+        _months = await Repo.MonthlyRegistrationsAsync(unit);
         MaxBody = _bodyParts.Count == 0 ? 0 : _bodyParts.Max(x => x.I("Cnt"));
         MaxGender = _genders.Count == 0 ? 0 : _genders.Max(x => x.I("Cnt"));
         MaxMonth = _months.Count == 0 ? 0 : _months.Max(x => x.I("Cnt"));

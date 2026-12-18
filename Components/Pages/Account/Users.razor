@@ -3,6 +3,7 @@
 @rendermode InteractiveServer
 @inject OtmsRepository Repo
 @inject ToastService Toasts
+@inject UnitAccessService Units
 
 <PageTitle>Users - OTMS</PageTitle>
 
@@ -30,7 +31,7 @@
                     <label class="form-label">Role <span class="req-star">*</span></label>
                     <select class="form-select" @bind="_role">
                         <option value="">Select role</option>
-                        @foreach (var role in _roles)
+                        @foreach (var role in FormRoles)
                         {
                             <option value="@role.S("Code")">@role.S("RoleDescription") (@role.S("Code"))</option>
                         }
@@ -58,7 +59,6 @@
 <div class="card mb-3">
     <div class="table-toolbar">
         <input class="form-control" placeholder="Search user, role, unit..." @bind="_search" @bind:event="oninput" />
-        <TablePager Total="Filtered.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
     </div>
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
@@ -90,6 +90,9 @@
             </tbody>
         </table>
     </div>
+    <div class="p-3 border-top">
+        <TablePager Total="Filtered.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
+    </div>
 </div>
 
 <ConfirmDialog Show="_confirmDelete"
@@ -118,11 +121,35 @@
     private bool _confirmDelete;
     private string _deleteName = "";
 
+    private bool MatchesSelectedUnit(string unitCode)
+    {
+        var code = (unitCode ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(Units.SelectedUnit)) return true;
+        if (string.Equals(code, "GU", StringComparison.OrdinalIgnoreCase)) return true;
+        return string.Equals(code, Units.SelectedUnit, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool RoleMatchesSelectedUnit(string unitCode)
+    {
+        return RoleMatchesUnit(unitCode, Units.SelectedUnit);
+    }
+
+    private bool RoleMatchesUnit(string? roleUnitCode, string? targetUnitCode)
+    {
+        var code = (roleUnitCode ?? string.Empty).Trim();
+        if (code.Length == 0 || code == "0") return true;
+        var target = (targetUnitCode ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(target)) target = Units.SelectedUnit;
+        return string.Equals(code, target, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private IEnumerable<Row> FormRoles => _roles.Where(r => RoleMatchesUnit(r.S("UnitCode"), _unitCode));
+
     private List<Row> Filtered => _rows.Where(r =>
-        string.IsNullOrWhiteSpace(_search)
+        (string.IsNullOrWhiteSpace(_search)
         || r.S("UsrName").Contains(_search, StringComparison.OrdinalIgnoreCase)
         || RoleName(r.S("L_Code")).Contains(_search, StringComparison.OrdinalIgnoreCase)
-        || r.S("UnitName").Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+        || r.S("UnitName").Contains(_search, StringComparison.OrdinalIgnoreCase))).ToList();
 
     private List<Row> Paged => Filtered.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
 
@@ -134,7 +161,17 @@
         return string.IsNullOrWhiteSpace(code) ? "" : code;
     }
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        await Units.EnsureLoadedAsync();
+        await LoadAsync();
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        _page = 1;
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
@@ -142,7 +179,9 @@
         {
             _rows = await Repo.ListUsersAsync();
             _roles = await Repo.ListRolesAsyncRows();
-            _units = await Repo.ListUnitsAsyncRows();
+            _units = (await Repo.ListUnitsAsyncRows())
+                .Where(u => Units.IsUnitAllowed(u.S("U_Code")))
+                .ToList();
         }
         catch (Exception ex)
         {
@@ -154,7 +193,8 @@
     {
         _isNew = true;
         _originalName = null;
-        _userName = _password = _role = _unitCode = "";
+        _userName = _password = _role = "";
+        _unitCode = Units.IsUnitAllowed(Units.SelectedUnit) ? Units.SelectedUnit : "";
         _showForm = true;
     }
 
@@ -176,6 +216,11 @@
         if (string.IsNullOrWhiteSpace(_userName) || string.IsNullOrWhiteSpace(_role) || string.IsNullOrWhiteSpace(_unitCode))
         {
             Toasts.ShowError("User name, role and unit are required.");
+            return;
+        }
+        if (!Units.IsUnitAllowed(_unitCode))
+        {
+            Toasts.ShowError("You are not authorised for the selected unit.");
             return;
         }
         if (_isNew && string.IsNullOrWhiteSpace(_password))

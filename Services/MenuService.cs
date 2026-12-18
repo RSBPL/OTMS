@@ -58,6 +58,7 @@ public sealed class MenuService
             "/",
             "/access-denied",
             "/login",
+            "/plateform",
             "/error",
         };
 
@@ -87,7 +88,30 @@ public sealed class MenuService
         return string.Empty;
     }
 
-    private async Task<List<MenuRecord>> GetPermittedMenusAsync(string role)
+    private async Task<Dictionary<string, bool>> GetUnitOverrideMapAsync(string role, string? unitCode)
+    {
+        var map = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        unitCode = (unitCode ?? string.Empty).Trim();
+        role = (role ?? string.Empty).Trim();
+        if (unitCode.Length == 0 || role.Length == 0) return map;
+
+        var rows = await _db.QueryRowsAsync(
+            "SELECT ParamValue, Status FROM Sft_Settings WHERE ParameterInfo='PRIV_UNIT' AND ParamValue LIKE @prefix",
+            new { prefix = unitCode + "|%" });
+        foreach (var row in rows)
+        {
+            var parts = row.S("ParamValue").Split('|', 3);
+            if (parts.Length != 3) continue;
+            if (!string.Equals(parts[0].Trim(), unitCode, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!string.Equals(parts[1].Trim(), role, StringComparison.OrdinalIgnoreCase)) continue;
+            var menu = parts[2].Trim();
+            if (menu.Length == 0) continue;
+            map[menu] = string.Equals(row.S("Status").Trim(), "1", StringComparison.OrdinalIgnoreCase);
+        }
+        return map;
+    }
+
+    private async Task<List<MenuRecord>> GetPermittedMenusAsync(string role, string? unitCode = null)
     {
         role = (role ?? string.Empty).Trim();
 
@@ -100,18 +124,27 @@ public sealed class MenuService
         if (string.IsNullOrWhiteSpace(role))
             return [];
 
-        // Matches legacy GetParentMenusByRole / GetChildMenusByRole / sp_getMenus:
-        // only menus explicitly granted in PrivilegeMaster with Status = '1' for the user's role.
-        return await _db.QueryAsync<MenuRecord>(
-            @"SELECT DISTINCT m.MenuCode, m.MenuDescription, m.URL, m.SEQUENCE
-              FROM PrivilegeMaster p
-              INNER JOIN MenuMaster m ON LTRIM(RTRIM(p.MenuCode)) = LTRIM(RTRIM(m.MenuCode))
-              WHERE LTRIM(RTRIM(p.Role)) = @role AND LTRIM(RTRIM(p.Status)) = '1'
-              ORDER BY m.SEQUENCE, m.MenuCode",
+        // Base grants come from PrivilegeMaster; unit-specific choices are saved as overrides
+        // in Sft_Settings (ParameterInfo = 'PRIV_UNIT').
+        var menus = await _db.QueryAsync<MenuRecord>(
+            "SELECT MenuCode, MenuDescription, URL, SEQUENCE FROM MenuMaster ORDER BY SEQUENCE, MenuCode");
+        var globalGrants = await _db.QueryRowsAsync(
+            "SELECT MenuCode FROM PrivilegeMaster WHERE LTRIM(RTRIM(Role)) = @role AND LTRIM(RTRIM(Status)) = '1'",
             new { role });
+        var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in globalGrants) allowed.Add(row.S("MenuCode").Trim());
+
+        var overrides = await GetUnitOverrideMapAsync(role, unitCode);
+        foreach (var kv in overrides)
+        {
+            if (kv.Value) allowed.Add(kv.Key);
+            else allowed.Remove(kv.Key);
+        }
+
+        return menus.Where(m => allowed.Contains((m.MenuCode ?? string.Empty).Trim())).ToList();
     }
 
-    public async Task<bool> IsRouteAllowedAsync(string? role, string? path)
+    public async Task<bool> IsRouteAllowedAsync(string? role, string? path, string? unitCode = null)
     {
         var normalized = NormalizeRoute(path);
         if (AlwaysAllowedRoutes.Contains(normalized))
@@ -123,7 +156,7 @@ public sealed class MenuService
         if (string.IsNullOrWhiteSpace(role))
             return false;
 
-        var permitted = await GetPermittedMenusAsync(role);
+        var permitted = await GetPermittedMenusAsync(role, unitCode);
         foreach (var menu in permitted)
         {
             var route = ToRoute(menu.URL);
@@ -142,9 +175,9 @@ public sealed class MenuService
         return false;
     }
 
-    public async Task<List<MenuNode>> GetMenuAsync(string role)
+    public async Task<List<MenuNode>> GetMenuAsync(string role, string? unitCode = null)
     {
-        var permitted = (await GetPermittedMenusAsync(role))
+        var permitted = (await GetPermittedMenusAsync(role, unitCode))
             .OrderBy(m => m.SEQUENCE ?? int.MaxValue)
             .ThenBy(m => (m.MenuCode ?? string.Empty).Trim())
             .ToList();

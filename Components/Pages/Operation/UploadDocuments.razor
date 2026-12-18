@@ -9,10 +9,13 @@
 @inject IWebHostEnvironment Env
 @inject IJSRuntime JS
 @inject ToastService Toasts
+@inject UnitAccessService Units
 
 <PageTitle>Upload Documents - OTMS</PageTitle>
 
-<PageHeader Title="Upload Documents" Subtitle="Select a case and transplant, then upload documents for the recipient, donor or next of kin." />
+<PageHeader Title="Upload Documents" />
+
+<UnitFilter OnChanged="OnUnitChangedAsync" />
 
 <div class="upd-page">
     <div class="upd-toolbar">
@@ -440,6 +443,13 @@
         }
 
         ResetUploadRows();
+        await Units.EnsureLoadedAsync();
+        await LoadCaseOptionsAsync();
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        await ClearAsync();
         await LoadCaseOptionsAsync();
     }
 
@@ -465,7 +475,7 @@
         _loadingOptions = true;
         try
         {
-            _caseOptions = await Repo.ListOpenCasesAsync();
+            _caseOptions = await Repo.ListOpenCasesAsync(5000, Units.SelectedUnit);
         }
         catch (Exception ex)
         {

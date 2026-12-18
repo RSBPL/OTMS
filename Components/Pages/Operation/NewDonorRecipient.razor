@@ -7,6 +7,7 @@
 @inject AuthenticationStateProvider AuthProvider
 @inject IJSRuntime JS
 @inject ToastService Toasts
+@inject UnitAccessService Units
 
 <PageTitle>Registration - OTMS</PageTitle>
 
@@ -15,14 +16,28 @@
 
     @* <fieldset class="ndr-old-fieldset ndr-search-fieldset"> *@
     @* <legend>Search</legend> *@
+    <div class="col-md-4 col-lg-3">
+        <UnitFilter OnChanged="OnUnitChangedAsync" Bare="true" />
+    </div>
+    <div class="col-md-4 col-lg-3">
+    Search
+        <select id="ndr-case" class="form-select ndr-select2 ndr-case-select" @bind="_caseSearch">
+            <option value="">Select existing UHID</option>@foreach (var c in _caseOptions){
+            <option value="@c.S("CaseId")">@c.S("UhidNo") - @c.S("Name")</option>
+        }
+    </div>
     <div class="ndr-toolbar">
-        <div class="ndr-search-label"><i class="bi bi-search"></i><span>Search</span></div>
-        <div class="ndr-search-control">
-            <select id="ndr-case" class="form-select ndr-select2 ndr-case-select" @bind="_caseSearch">
+        @* <div class="ndr-unit-filter">
+            <UnitFilter OnChanged="OnUnitChangedAsync" Bare="true" />
+        </div> *@
+@*         <div class="ndr-search-label"><i class="bi bi-search"></i><span>Search</span></div>
+ *@        <div class="ndr-search-control">
+            @* <select id="ndr-case" class="form-select ndr-select2 ndr-case-select" @bind="_caseSearch">
                 <option value="">Select existing UHID</option>@foreach (var c in _caseOptions){
                 <option value="@c.S("CaseId")">@c.S("UhidNo") - @c.S("Name")</option>
-            }
-        </select><button class="btn btn-primary" type="button" @onclick="LoadCaseAsync" disabled="@_busy"><i class="bi bi-search me-1"></i>Search</button>
+            } 
+        </select>*@
+        <button class="btn btn-primary" type="button" @onclick="LoadCaseAsync" disabled="@_busy"><i class="bi bi-search me-1"></i>Search</button>
     </div>
     <span class="ndr-toolbar-hint"><i class="bi bi-pencil-square me-1"></i>@(_editingCaseId is null ? "New registration" : $"Editing case {_editingCaseId}")</span>
     <div class="ndr-toolbar-actions"><button class="btn btn-success" type="button" @onclick="SaveAsync" disabled="@_busy"><i class="bi bi-save me-1"></i>@(_busy ? "Saving..." : _editingCaseId is null ? "Save" : "Update")</button><button class="btn btn-outline-secondary" type="button" @onclick="ClearForm" disabled="@_busy"><i class="bi bi-eraser me-1"></i>Clear</button></div>
@@ -31,28 +46,21 @@
 
 <fieldset class="ndr-old-fieldset ndr-common-fields" aria-label="Registration case details">
     <div class="row align-items-end">
-        <div class="col-lg-3 col-md-6">
-            <label class="form-label">Unit <b>*</b></label><select id="ndr-unit" class="form-select ndr-select2" @bind="_r.UnitCode">
-            <option value="">Select unit</option>@foreach(var u in _units){
-            <option value="@u.S("Code")">@u.S("Name")</option>
-        }
-    </select>
-</div>
-<div class="col-lg-3 col-md-6">
+<div class="col-lg-4 col-md-6">
     <label class="form-label">Consultant Name <b>*</b></label><select id="ndr-consultant" class="form-select ndr-select2" @bind="_r.Consultant">
     <option value="">Select consultant</option>@foreach(var d in _consultants){
     <option value="@d.S("Id")">@d.S("Name")</option>
 }
 </select>
 </div>
-<div class="col-lg-3 col-md-6">
+<div class="col-lg-4 col-md-6">
     <label class="form-label">Surgeon / Physician Name <b>*</b></label><select id="ndr-physician" class="form-select ndr-select2" @bind="_r.Physician">
     <option value="">Select surgeon / physician</option>@foreach(var d in _physicians){
     <option value="@d.S("Id")">@d.S("Name")</option>
 }
 </select>
 </div>
-<div class="col-lg-3 col-md-6"><label class="form-label">Remarks</label><textarea class="form-control" rows="1" @bind="_r.Remarks" placeholder="Registration remarks" style="height: 39px;"></textarea></div>
+<div class="col-lg-4 col-md-6"><label class="form-label">Remarks</label><textarea class="form-control" rows="1" @bind="_r.Remarks" placeholder="Registration remarks" style="height: 39px;"></textarea></div>
 </div>
 </fieldset>
 
@@ -441,6 +449,15 @@
         border-radius: 7px;
         background: #fff;
         box-shadow: 0 3px 12px #193c5a0c;
+    }
+
+    .ndr-unit-filter {
+        display: flex;
+        align-items: center;
+    }
+
+    .ndr-unit-filter .unit-filter-select {
+        min-width: 150px;
     }
 
     .ndr-search-label {
@@ -1260,16 +1277,27 @@
     {
         try
         {
-            _units = await Repo.RegistrationUnitsAsync();
-            _caseOptions = await Repo.RegistrationCaseOptionsAsync();
+            await Units.EnsureLoadedAsync();
+            _units = (await Repo.RegistrationUnitsAsync())
+                .Where(x => Units.IsUnitAllowed(x.S("Code")))
+                .ToList();
+            _caseOptions = await Repo.RegistrationCaseOptionsAsync(Units.SelectedUnit);
             _bodyParts = await Repo.RegistrationBodyPartsAsync();
             _consultants = await Repo.RegistrationDoctorsAsync(true);
             _physicians = await Repo.RegistrationDoctorsAsync(false);
-            var state = await AuthProvider.GetAuthenticationStateAsync();
-            var unit = state.User.FindFirst("Unit")?.Value;
-            if (!string.IsNullOrWhiteSpace(unit) && _units.Any(x => x.S("Code") == unit)) _r.UnitCode = unit;
+            if (!string.IsNullOrWhiteSpace(Units.SelectedUnit) && _units.Any(x => x.S("Code") == Units.SelectedUnit))
+                _r.UnitCode = Units.SelectedUnit;
         }
         catch (Exception ex) { _error = "Registration options could not be loaded: " + ex.Message; }
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        ClearForm();
+        if (_units.Any(x => string.Equals(x.S("Code"), Units.SelectedUnit, StringComparison.OrdinalIgnoreCase)))
+            _r.UnitCode = Units.SelectedUnit;
+        try { _caseOptions = await Repo.RegistrationCaseOptionsAsync(Units.SelectedUnit); }
+        catch { _caseOptions = new(); }
     }
 
     private async Task LoadCaseAsync()
@@ -1279,7 +1307,7 @@
         if (string.IsNullOrWhiteSpace(search)) { Fail("Select an existing recipient UHID.", "recipient", "ndr-case"); return; }
         try
         {
-            var row = await Repo.GetRegistrationCaseForEditAsync(search);
+            var row = await Repo.GetRegistrationCaseForEditAsync(search, Units.SelectedUnit);
             if (row is null) { Fail($"No registration was found for UHID or case '{search}' in OTMS_Blazor.", "recipient", "ndr-case"); return; }
 
             _editingCaseId = row.S("CaseId"); _caseSearch = row.S("UHID");
@@ -1320,8 +1348,8 @@
         if (uhid.Length < 2) { Fail("Enter a recipient UHID first.", "recipient", "ndr-ruhid"); return; }
         try
         {
-            _uhidHints = await Repo.SearchPatientUhidSuggestionsAsync(uhid);
-            var patient = await Repo.LookupPatientByUhidAsync(uhid);
+            _uhidHints = await Repo.SearchPatientUhidSuggestionsAsync(uhid, 8, Units.SelectedUnit);
+            var patient = await Repo.LookupPatientByUhidAsync(uhid, Units.SelectedUnit);
             if (patient is null) { Fail("No matching patient was found in OTMS_Blazor.", "recipient", "ndr-ruhid"); return; }
             _r.Uhid = patient.S("UhidNo"); _r.Name = patient.S("Name"); _r.FatherName = patient.S("GuardianName");
             _r.Gender = NormalizeGender(patient.S("Gender")); _r.Dob = DateTime.TryParseExact(patient.S("DateOfBirth"), "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dob) ? dob.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) : "";
@@ -1338,8 +1366,8 @@
         {
             var value = _d.Uhid.Trim();
             var patient = _d.SearchByMobile
-                ? await Repo.FindPreRegistrationPersonAsync(value, searchByMobile: true)
-                : await Repo.LookupPatientByUhidAsync(value);
+                ? await Repo.FindPreRegistrationPersonAsync(value, searchByMobile: true, Units.SelectedUnit)
+                : await Repo.LookupPatientByUhidAsync(value, Units.SelectedUnit);
             if (patient is null)
             {
                 Fail(_d.SearchByMobile ? "No donor patient was found for that mobile number." : "No donor patient was found in OTMS_Blazor.", "donor", "ndr-duhid");
@@ -1399,7 +1427,7 @@
         if (string.IsNullOrWhiteSpace(_d.Uhid)) { Fail("Enter the donor UHID.", "donor", "ndr-duhid"); return; }
 
         Row? patient;
-        try { patient = await Repo.LookupPatientByUhidAsync(_d.Uhid.Trim()); }
+        try { patient = await Repo.LookupPatientByUhidAsync(_d.Uhid.Trim(), Units.SelectedUnit); }
         catch (Exception ex) { Fail("Donor lookup failed: " + ex.Message, "donor", "ndr-duhid"); return; }
         if (patient is null) { Fail("The donor UHID does not exist in OTMS_Blazor.dbo.TBLPATIENT. Use Search to load a patient.", "donor", "ndr-duhid"); return; }
 
@@ -1621,7 +1649,8 @@
             }
 
             if (await Repo.RegistrationRecipientExistsAsync(uhid)) { Fail("This UHID is already registered as a recipient.", "recipient", "ndr-ruhid"); return; }
-            if (await Repo.LookupPatientByUhidAsync(uhid) is null) { Fail("The recipient UHID does not exist in OTMS_Blazor.dbo.TBLPATIENT.", "recipient", "ndr-ruhid"); return; }
+            if (!Units.IsUnitAllowed(_r.UnitCode)) { Fail("You are not authorised for the selected unit.", "recipient", "ndr-unit"); return; }
+            if (await Repo.LookupPatientByUhidAsync(uhid, Units.SelectedUnit) is null) { Fail("The recipient UHID does not exist in OTMS_Blazor.dbo.TBLPATIENT.", "recipient", "ndr-ruhid"); return; }
             var caseId = await Repo.CreateRegistrationCaseAsync(_r.Name.Trim(), _r.Guardian, _r.FatherName.Trim(), _r.Gender, dob!.Value,
                 _r.BloodGroup, _r.RelationshipWithDonor.Trim(), uhid, _r.MobileNo.Trim(), _r.ResidentialPhone, _r.Aadhaar, _r.Pan,
                 _r.DrivingLicence, _r.ElectionCard, _r.Passport, _r.Email, _r.Address.Trim(), _r.Nationality, _r.State, _r.Pincode,
@@ -1629,7 +1658,7 @@
                 _r.Company, _r.Designation, _r.FirstYear, _r.IncomeFirstYear, _r.SecondYear, _r.IncomeSecondYear, _r.ThirdYear,
                 _r.IncomeThirdYear, _r.LanguageKnown, user, _r.Consultant.Trim(), _r.Physician.Trim(), _r.Remarks, _r.Disease,
                 _r.UnitCode, _kinAvailable ? "" : _r.KinReason.Trim(), _donors, _kin);
-            _caseOptions = await Repo.RegistrationCaseOptionsAsync();
+            _caseOptions = await Repo.RegistrationCaseOptionsAsync(Units.SelectedUnit);
             _success = string.IsNullOrWhiteSpace(caseId) ? "Registration saved." : $"Registration saved successfully. Case ID: {caseId}";
             _r.Reset(); _d.Clear(); _k.Clear(); _donors.Clear(); _kin.Clear(); _existingDonors.Clear(); _existingKin.Clear();
             _selectedBodyPartIds.Clear(); _kinAvailable = true; _caseSearch = ""; _editingCaseId = null;

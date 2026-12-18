@@ -4,6 +4,7 @@
 @inject OtmsRepository Repo
 @inject AuthenticationStateProvider AuthProvider
 @inject ToastService Toasts
+@inject UnitAccessService Units
 
 <PageTitle>Blood Verification - OTMS</PageTitle>
 
@@ -12,6 +13,8 @@
         <a class="btn btn-outline-primary" href="/operation/lab-testing">Lab testing</a>
     </Actions>
 </PageHeader>
+
+<UnitFilter OnChanged="OnUnitChangedAsync" />
 
 <div class="row g-3 mb-3">
     <div class="col-lg-5">
@@ -96,8 +99,20 @@
     {
         var state = await AuthProvider.GetAuthenticationStateAsync();
         _user = state.User.Identity?.Name ?? "system";
-        _items = await Repo.ListBloodVerificationsAsync();
-        _blood = await Repo.BloodGroupSummaryAsync();
+        await Units.EnsureLoadedAsync();
+        await LoadAsync();
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _items = await Repo.ListBloodVerificationsAsync("", Units.SelectedUnit);
+        _blood = await Repo.BloodGroupSummaryAsync(Units.SelectedUnit);
         MaxBlood = _blood.Count == 0 ? 0 : _blood.Max(x => x.I("Cnt"));
     }
 
@@ -107,7 +122,7 @@
         {
             await Repo.SetBloodVerificationStatusAsync(id, status, _user);
             Toasts.ShowSuccess($"Blood verification {status.ToLowerInvariant()}.");
-            _items = await Repo.ListBloodVerificationsAsync();
+            _items = await Repo.ListBloodVerificationsAsync("", Units.SelectedUnit);
         }
         catch (Exception ex)
         {

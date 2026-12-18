@@ -40,6 +40,7 @@ builder.Services.AddSingleton<Db>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<MenuService>();
 builder.Services.AddScoped<IAuthorizationHandler, PagePrivilegeHandler>();
+builder.Services.AddScoped<UnitAccessService>();
 builder.Services.AddScoped<OtmsRepository>();
 builder.Services.AddScoped<ToastService>();
 
@@ -96,21 +97,58 @@ app.MapPost("/auth/login", async (HttpContext ctx, AuthService auth) =>
     return Results.Redirect(returnUrl);
 }).DisableAntiforgery();
 
+// Platform admin sign-in: checks the admin ID and password stored in Sft_Settings only.
+app.MapPost("/auth/platform-login", async (HttpContext ctx, AuthService auth) =>
+{
+    var form = await ctx.Request.ReadFormAsync();
+    var username = form["username"].ToString().Trim();
+    var password = form["password"].ToString();
+    var returnUrl = form["returnUrl"].ToString();
+
+    if (string.IsNullOrWhiteSpace(returnUrl) || !returnUrl.StartsWith('/'))
+        returnUrl = "/";
+
+    var user = await auth.ValidatePlatformAdminAsync(username, password);
+    if (user is null)
+        return Results.Redirect("/platform?error=1");
+
+    var claims = new List<Claim>
+    {
+        new(ClaimTypes.Name, user.UserName),
+        new("Role", user.Role),
+        new("Unit", user.Unit),
+        new("RoleDisplay", user.RoleDisplay),
+        new("UnitName", user.UnitName),
+    };
+
+    var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+    await ctx.SignInAsync(
+        CookieAuthenticationDefaults.AuthenticationScheme,
+        new ClaimsPrincipal(identity),
+        new AuthenticationProperties
+        {
+            IsPersistent = false,
+            ExpiresUtc = DateTimeOffset.UtcNow.AddHours(8)
+        });
+
+    return Results.Redirect(returnUrl);
+}).DisableAntiforgery();
+
 app.MapGet("/auth/logout", async (HttpContext ctx) =>
 {
     await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     return Results.Redirect("/login");
 });
 
-app.MapGet("/api/dashboard/chart", async (string type, int year, int month, OtmsRepository repo) =>
+app.MapGet("/api/dashboard/chart", async (string type, int year, int month, string? unit, OtmsRepository repo) =>
 {
-    var json = await repo.GetDashboardChartJsonAsync(type ?? "Column", year, month);
+    var json = await repo.GetDashboardChartJsonAsync(type ?? "Column", year, month, unit);
     return Results.Content(json, "application/json");
 }).RequireAuthorization();
 
-app.MapGet("/api/dashboard/summary", async (int year, string month, string? bodyPart, OtmsRepository repo) =>
+app.MapGet("/api/dashboard/summary", async (int year, string month, string? bodyPart, string? unit, OtmsRepository repo) =>
 {
-    var json = await repo.GetTransplantSummaryJsonAsync(year, month ?? "", bodyPart ?? "All");
+    var json = await repo.GetTransplantSummaryJsonAsync(year, month ?? "", bodyPart ?? "All", unit);
     return Results.Content(json, "application/json");
 }).RequireAuthorization();
 

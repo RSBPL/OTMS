@@ -8,6 +8,7 @@
 @inject IHttpContextAccessor HttpContextAccessor
 @inject ToastService Toasts
 @inject IJSRuntime JS
+@inject UnitAccessService Units
 
 <PageTitle>Check List Verification - OTMS</PageTitle>
 
@@ -22,7 +23,9 @@
     }
 </style>
 
-<PageHeader Title="Check List Verification" Subtitle="Select a UHID and transplant, verify both persons on the documents device, fill the physical check list, then save or approve." />
+<PageHeader Title="Check List Verification" />
+
+<UnitFilter OnChanged="OnUnitChangedAsync" Class="no-print" />
 
 <div class="card mb-1 no-print" style="overflow:visible;">
     <div class="card-body">
@@ -347,6 +350,13 @@ else if (!_loading)
     {
         var state = await AuthProvider.GetAuthenticationStateAsync();
         _user = state.User.Identity?.Name ?? "system";
+        await Units.EnsureLoadedAsync();
+        await LoadCaseOptionsAsync();
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        await ClearAsync();
         await LoadCaseOptionsAsync();
     }
 
@@ -355,7 +365,7 @@ else if (!_loading)
         _loadingOptions = true;
         try
         {
-            _caseOptions = await Repo.ListOpenCasesAsync();
+            _caseOptions = await Repo.ListOpenCasesAsync(5000, Units.SelectedUnit);
         }
         catch (Exception ex)
         {

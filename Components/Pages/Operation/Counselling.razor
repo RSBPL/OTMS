@@ -7,10 +7,13 @@
 @inject AuthenticationStateProvider AuthProvider
 @inject IHttpContextAccessor HttpContextAccessor
 @inject ToastService Toasts
+@inject UnitAccessService Units
 
 <PageTitle>Counselling - OTMS</PageTitle>
 
-<PageHeader Title="Counselling" Subtitle="Select a UHID and transplant, verify the recipient and donor, then record the counselling session and witnesses." />
+<PageHeader Title="Counselling" />
+
+<UnitFilter OnChanged="OnUnitChangedAsync" />
 
 <div class="cns-page">
     <div class="cns-toolbar">
@@ -582,6 +585,14 @@
         var state = await AuthProvider.GetAuthenticationStateAsync();
         _user = state.User.Identity?.Name ?? "system";
         SetDefaultCounsellingFields();
+        await Units.EnsureLoadedAsync();
+        await LoadCaseOptionsAsync();
+        await LoadRecentAsync();
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        await ClearAsync();
         await LoadCaseOptionsAsync();
         await LoadRecentAsync();
     }
@@ -591,7 +602,7 @@
         _loadingOptions = true;
         try
         {
-            _caseOptions = await Repo.ListOpenCasesAsync();
+            _caseOptions = await Repo.ListOpenCasesAsync(5000, Units.SelectedUnit);
         }
         catch (Exception ex)
         {
@@ -608,7 +619,7 @@
     {
         try
         {
-            _items = await Repo.ListCounsellingAsync();
+            _items = await Repo.ListCounsellingAsync("", Units.SelectedUnit);
             if (_page > Math.Max(1, (int)Math.Ceiling(Filtered.Count / (double)PageSize)))
                 _page = 1;
         }

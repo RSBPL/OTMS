@@ -6,476 +6,526 @@
 @inject AuthenticationStateProvider AuthProvider
 @inject ToastService Toasts
 @inject IJSRuntime JS
+@inject UnitAccessService Units
 
 <PageTitle>Pre-Registration - OTMS</PageTitle>
 
 <div class="pr-page">
-<PageHeader Title="Pre-Registration" Subtitle="Search patients, prepare registrations, and review generated Face ID records.">
-    <Actions>
+    <div class="ndr-legacy-breadcrumb d-flex justify-content-between align-items-center gap-3 mb-2 flex-wrap">
+        <div class="d-flex align-items-center gap-2 flex-grow-1 flex-wrap">
+            <i class="bi bi-people-fill"></i><span>Operation</span><i class="bi bi-chevron-right"></i><strong>Pre-Registration</strong>
+        </div>
         <button class="btn btn-accent" @onclick="StartNew"><i class="bi bi-plus-lg" aria-hidden="true"></i> New pre-registration</button>
-    </Actions>
-</PageHeader>
-
-<div class="pr-panel">
-    <div class="pr-panel-head">
-        <ul class="pr-tabs">
-            <li>
-                <button type="button" class="@(_activeTab == "search" ? "active" : "")" @onclick='() => SetTab("search")'>
-                    <i class="bi bi-search" aria-hidden="true"></i> Patient Search
-                </button>
-            </li>
-            <li>
-                <button type="button" class="@(_activeTab == "face" ? "active" : "")" @onclick='() => SetTab("face")'>
-                    <i class="bi bi-person-badge" aria-hidden="true"></i> Face ID History
-                </button>
-            </li>
-        </ul>
     </div>
 
-    <div class="pr-panel-body">
-        @if (_activeTab == "search")
-        {
-            <div class="pr-search-box">
-                <div class="pr-search-intro">
-                    <span class="pr-search-intro-icon"><i class="bi bi-person-vcard" aria-hidden="true"></i></span>
-                    <div><strong>Find a patient</strong><span>Search by UHID or mobile number to review and prepare their registration.</span></div>
-                </div>
-                <div class="row g-3 align-items-end">
-                    <div class="col-md-4 col-lg-3">
-                        <div class="pr-field-label">@(_searchByMobile ? "Mobile Number" : "UHID Number")</div>
-                        <div class="pr-autocomplete">
-                            <input id="preRegUhidSearch" class="form-control" @bind="_searchValue" @bind:event="oninput" @bind:after="OnSearchValueChangedAsync"
-                                   @onfocus="OpenUhidSuggestions" @onblur="HideUhidSuggestions"
-                                   aria-autocomplete="list" aria-controls="preRegUhidSuggestions" aria-expanded="@_showUhidSuggestions"
-                                   placeholder="@(_searchByMobile ? "Enter Mobile Number" : "Enter UHID Number")" />
-                            @if (!_searchByMobile && _showUhidSuggestions)
+    <UnitFilter OnChanged="OnUnitChangedAsync" />
+
+    <div class="pr-panel">
+        <div class="pr-panel-head">
+            <ul class="pr-tabs">
+                <li>
+                    <button type="button" class="@(_activeTab == "search" ? "active" : "")" @onclick='() => SetTab("search")'>
+                        <i class="bi bi-search" aria-hidden="true"></i> Patient Search
+                    </button>
+                </li>
+                <li>
+                    <button type="button" class="@(_activeTab == "face" ? "active" : "")" @onclick='() => SetTab("face")'>
+                        <i class="bi bi-person-badge" aria-hidden="true"></i> Face ID History
+                    </button>
+                </li>
+            </ul>
+        </div>
+
+        <div class="pr-panel-body">
+            @if (_activeTab == "search")
+            {
+                <div class="pr-search-box">
+                    <div class="row g-3 align-items-end">
+                        <div class="col-md-4 col-lg-3">
+                            <div class="pr-field-label">@(_searchByMobile ? "Mobile Number" : "UHID Number")</div>
+                            <div class="pr-autocomplete">
+                                <input id="preRegUhidSearch" class="form-control" @bind="_searchValue" @bind:event="oninput" @bind:after="OnSearchValueChangedAsync"
+                                       @onfocus="OpenUhidSuggestions" @onblur="HideUhidSuggestions"
+                                       aria-autocomplete="list" aria-controls="preRegUhidSuggestions" aria-expanded="@_showUhidSuggestions"
+                                       placeholder="@(_searchByMobile ? "Enter Mobile Number" : "Enter UHID Number")" />
+                                @if (!_searchByMobile && _showUhidSuggestions)
+                                {
+                                    <div id="preRegUhidSuggestions" class="pr-autocomplete-menu" role="listbox" aria-label="Matching UHIDs">
+                                        @if (_loadingUhidSuggestions)
+                                        {
+                                            <div class="pr-autocomplete-status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Searching UHIDs…</div>
+                                        }
+                                        else if (_uhidSuggestions.Count == 0)
+                                        {
+                                            <div class="pr-autocomplete-status">No matching UHIDs found.</div>
+                                        }
+                                        else
+                                        {
+                                            @foreach (var suggestion in _uhidSuggestions)
+                                            {
+                                                <button type="button" class="pr-autocomplete-option" role="option"
+                                                        @onmousedown:preventDefault="true"
+                                                        @onmousedown="() => SelectUhidSuggestion(suggestion)"
+                                                        @onclick="() => SelectUhidSuggestion(suggestion)">
+                                                    <span class="pr-autocomplete-avatar"><i class="bi bi-person" aria-hidden="true"></i></span>
+                                                    <span class="pr-autocomplete-details">
+                                                        <strong>@suggestion.S("UhidNo")</strong>
+                                                        <small>@(string.IsNullOrWhiteSpace(suggestion.S("Name")) ? "Patient name unavailable" : suggestion.S("Name"))</small>
+                                                    </span>
+                                                    @if (!string.IsNullOrWhiteSpace(suggestion.S("MobileNo")))
+                                                    {
+                                                        <span class="pr-autocomplete-mobile">@suggestion.S("MobileNo")</span>
+                                                    }
+                                                </button>
+                                            }
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="col-auto">
+                            <label class="pr-switch" title="Search by mobile number">
+                                <input type="checkbox" class="form-check-input" @bind="_searchByMobile" @bind:after="OnSearchModeChanged" />
+                                Search Mobile Number
+                            </label>
+                        </div>
+
+                        <div class="col-auto">
+                            <button type="button" class="btn btn-primary" @onclick="SearchByUhidAsync" disabled="@_searching">
+                                <i class="bi bi-search" aria-hidden="true"></i> @(_searching ? "Searching..." : "Search")
+                            </button>
+                        </div>
+                        <div class="col-auto">
+                            @if (_pending.Count > 0)
                             {
-                                <div id="preRegUhidSuggestions" class="pr-autocomplete-menu" role="listbox" aria-label="Matching UHIDs">
-                                    @if (_loadingUhidSuggestions)
+                                <button type="button" class="btn btn-success" @onclick="SaveAsync" disabled="@_saving">
+                                    <i class="bi bi-check2-circle" aria-hidden="true"></i> @(_saving ? "Saving..." : "Save")
+                                </button>
+                            }
+                        </div>
+                        <div class="col-auto">
+                            @if (_pending.Count > 0 || _existingMembers.Count > 0)
+                            {
+                                <button type="button" class="btn btn-warning" @onclick="ClearSearchTab">
+                                    <i class="bi bi-eraser" aria-hidden="true"></i> Clear
+                                </button>
+                            }
+                        </div>
+
+                        <div class="col-auto ms-lg-auto">
+                            <label class="pr-switch" title="Add new member to an existing UHID case">
+                                <input type="checkbox" class="form-check-input" checked="@_addNewWithExisting" @onchange="OnAddNewWithExistingChanged" />
+                                Add New With Existing
+                            </label>
+                        </div>
+
+                        @if (_addNewWithExisting)
+                        {
+                            <div class="col-md-2">
+                                <div class="pr-field-label">Existing UHID</div>
+                                <input class="form-control" @bind="_existingSearch" placeholder="Enter UHID Number" />
+                            </div>
+                            <div class="col-auto">
+                                <button type="button" class="btn btn-primary" @onclick="SearchExistingAsync" disabled="@_existingSearching">
+                                    <i class="bi bi-search" aria-hidden="true"></i> Search
+                                </button>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                @* Pending grid (same as old gvPatients) *@
+                <div class="d-flex align-items-center justify-content-between mt-3 mb-1 flex-wrap gap-2">
+                    <div class="pr-section-title">
+                        <span class="pr-section-icon"><i class="bi bi-people-fill" aria-hidden="true"></i></span>
+                        <span>Patient Details</span>
+                    </div>
+                    <div class="pr-count-pill">
+                        <i class="bi bi-list-check me-1" aria-hidden="true"></i>@_pending.Count record(s)
+                    </div>
+                </div>
+                <div class="pr-table-wrap" style="margin-top:8px;">
+                    <table class="pr-table">
+                        <thead>
+                            <tr>
+                                <th style="width:50px;">#</th>
+                                <th style="width:130px;">Type</th>
+                                <th>UHID</th>
+                                <th>Name <span class="req-star">*</span></th>
+                                <th>Guardian Name</th>
+                                <th style="width:110px;">Gender</th>
+                                <th style="width:160px;">Date of Birth</th>
+                                <th style="width:110px;">Blood Group</th>
+                                <th>Mobile No</th>
+                                <th>Email</th>
+                                <th>Nationality</th>
+                                <th style="width:60px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (_pending.Count == 0)
+                            {
+                                <tr class="pr-empty">
+                                    <td colspan="12">
+                                        <i class="bi bi-inbox" aria-hidden="true"></i>
+                                        No patients have been added yet
+                                        <div class="small mt-1">Search by UHID or mobile number to load a patient into this list.</div>
+                                    </td>
+                                </tr>
+                            }
+                            else
+                            {
+                                @for (var i = 0; i < _pending.Count; i++)
+                                {
+                                    var row = _pending[i];
+                                    var idx = i;
+                                    <tr class="@(row.Highlight ? "table-warning" : "")">
+                                        <td class="text-center">@(i + 1)</td>
+                                        <td>
+                                            <select class="form-select form-select-sm no-select2" @bind="row.PatientType">
+                                                <option value="">--Select--</option>
+                                                <option value="Recipient">Recipient</option>
+                                                <option value="Donor">Donor</option>
+                                                <option value="Other">Other</option>
+                                            </select>
+                                        </td>
+                                        <td class="fw-semibold text-nowrap">@row.UhidNo</td>
+                                        <td><input class="form-control form-control-sm" @bind="row.Name" /></td>
+                                        <td><input class="form-control form-control-sm" @bind="row.GuardianName" /></td>
+                                        <td>
+                                            <select class="form-select form-select-sm no-select2" @bind="row.Gender">
+                                                <option value="">--</option>
+                                                <option value="MALE">MALE</option>
+                                                <option value="FEMALE">FEMALE</option>
+                                                <option value="OTHER">OTHER</option>
+                                            </select>
+                                        </td>
+                                        <td>
+                                            <DatePicker @bind-Value="row.DateOfBirth" />
+                                        </td>
+                                        <td><input class="form-control form-control-sm" @bind="row.BloodGroup" /></td>
+                                        <td><input class="form-control form-control-sm" @bind="row.MobileNo" /></td>
+                                        <td><input class="form-control form-control-sm" @bind="row.Email" /></td>
+                                        <td><input class="form-control form-control-sm" @bind="row.Nationality" /></td>
+                                        <td class="action-cell text-center">
+                                            <button type="button" class="btn btn-icon btn-icon-delete" title="Delete" aria-label="Delete"
+                                                    @onclick="() => RemovePending(row)">
+                                                <i class="bi bi-trash" aria-hidden="true"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                @* Existing members grid (same as old gvSearchExistingHistory) *@
+                @if (_addNewWithExisting)
+                {
+                    <div class="mt-4">
+                        <div class="d-flex align-items-center gap-3 mb-2 flex-wrap">
+                            <div class="fw-semibold text-secondary">Existing Members of this UHID Number</div>
+                            @if (_existingMembers.Count > 0)
+                            {
+                                <label class="pr-switch" style="padding-bottom:0;" title="Edit all records">
+                                    <input type="checkbox" class="form-check-input" checked="@_editAllExisting" @onchange="OnEditAllExistingChanged" />
+                                    Edit Records
+                                </label>
+                                @if (_editAllExisting)
+                                {
+                                    <button type="button" class="btn btn-success btn-sm" @onclick="UpdateAllExistingAsync" disabled="@_savingExisting">
+                                        <i class="bi bi-check2-circle" aria-hidden="true"></i> @(_savingExisting ? "Updating..." : "Update")
+                                    </button>
+                                }
+                            }
+                        </div>
+
+                        <div class="pr-table-wrap mt-0">
+                            <table class="pr-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width:50px;">#</th>
+                                        <th style="width:130px;">Recipient/Donor</th>
+                                        <th>Face ID</th>
+                                        <th>UHID</th>
+                                        <th>Name</th>
+                                        <th>Guardian Name</th>
+                                        <th style="width:110px;">Gender</th>
+                                        <th style="width:160px;">Date of Birth</th>
+                                        <th>Blood Group</th>
+                                        <th>Mobile No</th>
+                                        <th>Email</th>
+                                        <th>Nationality</th>
+                                        <th style="width:80px;">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @if (_existingMembers.Count == 0)
                                     {
-                                        <div class="pr-autocomplete-status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Searching UHIDs…</div>
-                                    }
-                                    else if (_uhidSuggestions.Count == 0)
-                                    {
-                                        <div class="pr-autocomplete-status">No matching UHIDs found.</div>
+                                        <tr class="pr-empty">
+                                            <td colspan="13">
+                                                <i class="bi bi-inbox" aria-hidden="true"></i>
+                                                No Record(s) found !
+                                            </td>
+                                        </tr>
                                     }
                                     else
                                     {
-                                        @foreach (var suggestion in _uhidSuggestions)
+                                        @for (var i = 0; i < _existingMembers.Count; i++)
                                         {
-                                            <button type="button" class="pr-autocomplete-option" role="option"
-                                                    @onmousedown:preventDefault="true"
-                                                    @onmousedown="() => SelectUhidSuggestion(suggestion)"
-                                                    @onclick="() => SelectUhidSuggestion(suggestion)">
-                                                <span class="pr-autocomplete-avatar"><i class="bi bi-person" aria-hidden="true"></i></span>
-                                                <span class="pr-autocomplete-details">
-                                                    <strong>@suggestion.S("UhidNo")</strong>
-                                                    <small>@(string.IsNullOrWhiteSpace(suggestion.S("Name")) ? "Patient name unavailable" : suggestion.S("Name"))</small>
-                                                </span>
-                                                @if (!string.IsNullOrWhiteSpace(suggestion.S("MobileNo")))
+                                            var m = _existingMembers[i];
+                                            var editing = _editAllExisting || m.IsEditing;
+                                            <tr>
+                                                <td class="text-center">@(i + 1)</td>
+                                                <td>
+                                                    @if (editing)
+                                                    {
+                                                        <select class="form-select form-select-sm no-select2" @bind="m.Type">
+                                                            <option value="">--Select--</option>
+                                                            <option value="Recipient">Recipient</option>
+                                                            <option value="Donor">Donor</option>
+                                                            <option value="Other">Other</option>
+                                                        </select>
+                                                    }
+                                                    else
+                                                    {
+
+                                                        @m.Type
+                                                    }
+                                                </td>
+                                                <td>@m.FingerId</td>
+                                                <td class="fw-semibold text-nowrap">@m.UhidNo</td>
+                                                <td>@if (editing) {
+                                                    <input class="form-control form-control-sm" @bind="m.Name" />
+                                                } else
                                                 {
-                                                    <span class="pr-autocomplete-mobile">@suggestion.S("MobileNo")</span>
+
+                                                    @m.Name
                                                 }
-                                            </button>
+                                            </td>
+                                            <td>@if (editing) {
+                                                <input class="form-control form-control-sm" @bind="m.GuardianName" />
+                                            } else
+                                            {
+
+                                                @m.GuardianName
+                                            }
+                                        </td>
+                                        <td>
+                                            @if (editing)
+                                            {
+                                                <select class="form-select form-select-sm no-select2" @bind="m.Gender">
+                                                    <option value="MALE">MALE</option>
+                                                    <option value="FEMALE">FEMALE</option>
+                                                    <option value="OTHER">OTHER</option>
+                                                </select>
+                                            }
+                                            else
+                                            {
+
+                                                @m.Gender
+                                            }
+                                        </td>
+                                        <td>
+                                            @if (editing)
+                                            {
+                                                <DatePicker @bind-Value="m.DateOfBirth" />
+                                            }
+                                            else
+                                            {
+
+                                                @FormatDob(m.DateOfBirth)
+                                            }
+                                        </td>
+                                        <td>@if (editing) {
+                                            <input class="form-control form-control-sm" @bind="m.BloodGroup" />
+                                        } else
+                                        {
+
+                                            @m.BloodGroup
                                         }
+                                    </td>
+                                    <td>@if (editing) {
+                                        <input class="form-control form-control-sm" @bind="m.MobileNo" />
+                                    } else
+                                    {
+
+                                        @m.MobileNo
                                     }
-                                </div>
+                                </td>
+                                <td>@if (editing) {
+                                    <input class="form-control form-control-sm" @bind="m.Email" />
+                                } else
+                                {
+
+                                    @m.Email
+                                }
+                            </td>
+                            <td>@if (editing) {
+                                <input class="form-control form-control-sm" @bind="m.Nationality" />
+                            } else
+                            {
+
+                                @m.Nationality
                             }
-                        </div>
-                    </div>
-
-                    <div class="col-auto">
-                        <label class="pr-switch" title="Search by mobile number">
-                            <input type="checkbox" class="form-check-input" @bind="_searchByMobile" @bind:after="OnSearchModeChanged" />
-                            Search Mobile Number
-                        </label>
-                    </div>
-
-                    <div class="col-auto">
-                        <button type="button" class="btn btn-primary" @onclick="SearchByUhidAsync" disabled="@_searching">
-                            <i class="bi bi-search" aria-hidden="true"></i> @(_searching ? "Searching..." : "Search")
-                        </button>
-                    </div>
-                    <div class="col-auto">
-                        @if (_pending.Count > 0)
-                        {
-                            <button type="button" class="btn btn-success" @onclick="SaveAsync" disabled="@_saving">
-                                <i class="bi bi-check2-circle" aria-hidden="true"></i> @(_saving ? "Saving..." : "Save")
-                            </button>
-                        }
-                    </div>
-                    <div class="col-auto">
-                        @if (_pending.Count > 0 || _existingMembers.Count > 0)
-                        {
-                            <button type="button" class="btn btn-warning" @onclick="ClearSearchTab">
-                                <i class="bi bi-eraser" aria-hidden="true"></i> Clear
-                            </button>
-                        }
-                    </div>
-
-                    <div class="col-auto ms-lg-auto">
-                        <label class="pr-switch" title="Add new member to an existing UHID case">
-                            <input type="checkbox" class="form-check-input" checked="@_addNewWithExisting" @onchange="OnAddNewWithExistingChanged" />
-                            Add New With Existing
-                        </label>
-                    </div>
-
-                    @if (_addNewWithExisting)
+                        </td>
+                        <td class="text-center">
+                            @if (!_editAllExisting)
+                            {
+                                @if (m.IsEditing)
+                                {
+                                    <button type="button" class="btn btn-icon btn-icon-edit me-1" title="Save" aria-label="Save" @onclick="() => UpdateExistingRowAsync(m)"><i class="bi bi-check-lg" aria-hidden="true"></i></button>
+                                    <button type="button" class="btn btn-icon btn-icon-delete" title="Cancel" aria-label="Cancel" @onclick="() => CancelEditExisting(m)"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="btn btn-icon btn-icon-edit" title="Edit" aria-label="Edit" @onclick="() => BeginEditExisting(m)"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+                                }
+                            }
+                        </td>
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+</div>
+</div>
+            }
+        }
+        else
+{
+    <div class="pr-search-box">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-3">
+                <div class="pr-field-label">UHID Number</div>
+                <div class="pr-autocomplete">
+                    <input id="preRegHistoryUhid" class="form-control" @bind="_historyUhid" @bind:event="oninput" @bind:after="OnHistoryUhidChangedAsync"
+                           @onfocus="OpenHistoryUhidSuggestions" @onblur="HideHistoryUhidSuggestions"
+                           aria-autocomplete="list" aria-controls="preRegHistoryUhidSuggestions" aria-expanded="@_showHistoryUhidSuggestions"
+                           placeholder="Enter UHID Number" />
+                    @if (_showHistoryUhidSuggestions)
                     {
-                        <div class="col-md-2">
-                            <div class="pr-field-label">Existing UHID</div>
-                            <input class="form-control" @bind="_existingSearch" placeholder="Enter UHID Number" />
-                        </div>
-                        <div class="col-auto">
-                            <button type="button" class="btn btn-primary" @onclick="SearchExistingAsync" disabled="@_existingSearching">
-                                <i class="bi bi-search" aria-hidden="true"></i> Search
-                            </button>
+                        <div id="preRegHistoryUhidSuggestions" class="pr-autocomplete-menu" role="listbox" aria-label="Matching UHIDs">
+                            @if (_loadingHistoryUhidSuggestions)
+                            {
+                                <div class="pr-autocomplete-status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Searching UHIDs…</div>
+                            }
+                            else if (_historyUhidSuggestions.Count == 0)
+                            {
+                                <div class="pr-autocomplete-status">No matching UHIDs found.</div>
+                            }
+                            else
+                            {
+                                @foreach (var suggestion in _historyUhidSuggestions)
+                                {
+                                    <button type="button" class="pr-autocomplete-option" role="option"
+                                            @onmousedown:preventDefault="true"
+                                            @onmousedown="() => SelectHistoryUhidSuggestion(suggestion)"
+                                            @onclick="() => SelectHistoryUhidSuggestion(suggestion)">
+                                        <span class="pr-autocomplete-avatar"><i class="bi bi-person" aria-hidden="true"></i></span>
+                                        <span class="pr-autocomplete-details">
+                                            <strong>@suggestion.S("UhidNo")</strong>
+                                            <small>@(string.IsNullOrWhiteSpace(suggestion.S("Name")) ? "Patient name unavailable" : suggestion.S("Name"))</small>
+                                        </span>
+                                        @if (!string.IsNullOrWhiteSpace(suggestion.S("MobileNo")))
+                                        {
+                                            <span class="pr-autocomplete-mobile">@suggestion.S("MobileNo")</span>
+                                        }
+                                    </button>
+                                }
+                            }
                         </div>
                     }
                 </div>
             </div>
-
-            @* Pending grid (same as old gvPatients) *@
-            <div class="d-flex align-items-center justify-content-between mt-3 mb-1 flex-wrap gap-2">
-                <div class="pr-section-title">
-                    <span class="pr-section-icon"><i class="bi bi-people-fill" aria-hidden="true"></i></span>
-                    <span>Patient Details</span>
-                </div>
-                <div class="pr-count-pill">
-                    <i class="bi bi-list-check me-1" aria-hidden="true"></i>@_pending.Count record(s)
-                </div>
+            <div class="col-auto">
+                <label class="pr-switch" title="Include all UHIDs in same case">
+                    <input type="checkbox" class="form-check-input" @bind="_historyIncludeAll" />
+                    Include All UHID
+                </label>
             </div>
-            <div class="pr-table-wrap" style="margin-top:8px;">
-                <table class="pr-table">
-                    <thead>
-                        <tr>
-                            <th style="width:50px;">#</th>
-                            <th style="width:130px;">Type</th>
-                            <th>UHID</th>
-                            <th>Name <span class="req-star">*</span></th>
-                            <th>Guardian Name</th>
-                            <th style="width:110px;">Gender</th>
-                            <th style="width:160px;">Date of Birth</th>
-                            <th style="width:110px;">Blood Group</th>
-                            <th>Mobile No</th>
-                            <th>Email</th>
-                            <th>Nationality</th>
-                            <th style="width:60px;"></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @if (_pending.Count == 0)
-                        {
-                            <tr class="pr-empty">
-                                <td colspan="12">
-                                    <i class="bi bi-inbox" aria-hidden="true"></i>
-                                    No patients have been added yet
-                                    <div class="small mt-1">Search by UHID or mobile number to load a patient into this list.</div>
-                                </td>
-                            </tr>
-                        }
-                        else
-                        {
-                            @for (var i = 0; i < _pending.Count; i++)
-                            {
-                                var row = _pending[i];
-                                var idx = i;
-                                <tr class="@(row.Highlight ? "table-warning" : "")">
-                                    <td class="text-center">@(i + 1)</td>
-                                    <td>
-                                        <select class="form-select form-select-sm no-select2" @bind="row.PatientType">
-                                            <option value="">--Select--</option>
-                                            <option value="Recipient">Recipient</option>
-                                            <option value="Donor">Donor</option>
-                                            <option value="Other">Other</option>
-                                        </select>
-                                    </td>
-                                    <td class="fw-semibold text-nowrap">@row.UhidNo</td>
-                                    <td><input class="form-control form-control-sm" @bind="row.Name" /></td>
-                                    <td><input class="form-control form-control-sm" @bind="row.GuardianName" /></td>
-                                    <td>
-                                        <select class="form-select form-select-sm no-select2" @bind="row.Gender">
-                                            <option value="">--</option>
-                                            <option value="MALE">MALE</option>
-                                            <option value="FEMALE">FEMALE</option>
-                                            <option value="OTHER">OTHER</option>
-                                        </select>
-                                    </td>
-                                    <td>
-                                        <DatePicker @bind-Value="row.DateOfBirth" />
-                                    </td>
-                                    <td><input class="form-control form-control-sm" @bind="row.BloodGroup" /></td>
-                                    <td><input class="form-control form-control-sm" @bind="row.MobileNo" /></td>
-                                    <td><input class="form-control form-control-sm" @bind="row.Email" /></td>
-                                    <td><input class="form-control form-control-sm" @bind="row.Nationality" /></td>
-                                    <td class="action-cell text-center">
-                                        <button type="button" class="btn btn-icon btn-icon-delete" title="Delete" aria-label="Delete"
-                                                @onclick="() => RemovePending(row)">
-                                            <i class="bi bi-trash" aria-hidden="true"></i>
-                                        </button>
-                                    </td>
-                                </tr>
-                            }
-                        }
-                    </tbody>
-                </table>
+            <div class="col-auto">
+                <button type="button" class="btn btn-primary" @onclick="SearchHistoryAsync" disabled="@_historySearching">
+                    <i class="bi bi-search" aria-hidden="true"></i> @(_historySearching ? "Searching..." : "Search")
+                </button>
             </div>
-
-            @* Existing members grid (same as old gvSearchExistingHistory) *@
-            @if (_addNewWithExisting)
-            {
-                <div class="mt-4">
-                    <div class="d-flex align-items-center gap-3 mb-2 flex-wrap">
-                        <div class="fw-semibold text-secondary">Existing Members of this UHID Number</div>
-                        @if (_existingMembers.Count > 0)
-                        {
-                            <label class="pr-switch" style="padding-bottom:0;" title="Edit all records">
-                                <input type="checkbox" class="form-check-input" checked="@_editAllExisting" @onchange="OnEditAllExistingChanged" />
-                                Edit Records
-                            </label>
-                            @if (_editAllExisting)
-                            {
-                                <button type="button" class="btn btn-success btn-sm" @onclick="UpdateAllExistingAsync" disabled="@_savingExisting">
-                                    <i class="bi bi-check2-circle" aria-hidden="true"></i> @(_savingExisting ? "Updating..." : "Update")
-                                </button>
-                            }
-                        }
-                    </div>
-
-                    <div class="pr-table-wrap mt-0">
-                        <table class="pr-table">
-                            <thead>
-                                <tr>
-                                    <th style="width:50px;">#</th>
-                                    <th style="width:130px;">Recipient/Donor</th>
-                                    <th>Face ID</th>
-                                    <th>UHID</th>
-                                    <th>Name</th>
-                                    <th>Guardian Name</th>
-                                    <th style="width:110px;">Gender</th>
-                                    <th style="width:160px;">Date of Birth</th>
-                                    <th>Blood Group</th>
-                                    <th>Mobile No</th>
-                                    <th>Email</th>
-                                    <th>Nationality</th>
-                                    <th style="width:80px;">Action</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @if (_existingMembers.Count == 0)
-                                {
-                                    <tr class="pr-empty">
-                                        <td colspan="13">
-                                            <i class="bi bi-inbox" aria-hidden="true"></i>
-                                            No Record(s) found !
-                                        </td>
-                                    </tr>
-                                }
-                                else
-                                {
-                                    @for (var i = 0; i < _existingMembers.Count; i++)
-                                    {
-                                        var m = _existingMembers[i];
-                                        var editing = _editAllExisting || m.IsEditing;
-                                        <tr>
-                                            <td class="text-center">@(i + 1)</td>
-                                            <td>
-                                                @if (editing)
-                                                {
-                                                    <select class="form-select form-select-sm no-select2" @bind="m.Type">
-                                                        <option value="">--Select--</option>
-                                                        <option value="Recipient">Recipient</option>
-                                                        <option value="Donor">Donor</option>
-                                                        <option value="Other">Other</option>
-                                                    </select>
-                                                }
-                                                else { @m.Type }
-                                            </td>
-                                            <td>@m.FingerId</td>
-                                            <td class="fw-semibold text-nowrap">@m.UhidNo</td>
-                                            <td>@if (editing) { <input class="form-control form-control-sm" @bind="m.Name" /> } else { @m.Name }</td>
-                                            <td>@if (editing) { <input class="form-control form-control-sm" @bind="m.GuardianName" /> } else { @m.GuardianName }</td>
-                                            <td>
-                                                @if (editing)
-                                                {
-                                                    <select class="form-select form-select-sm no-select2" @bind="m.Gender">
-                                                        <option value="MALE">MALE</option>
-                                                        <option value="FEMALE">FEMALE</option>
-                                                        <option value="OTHER">OTHER</option>
-                                                    </select>
-                                                }
-                                                else { @m.Gender }
-                                            </td>
-                                            <td>
-                                                @if (editing)
-                                                {
-                                                    <DatePicker @bind-Value="m.DateOfBirth" />
-                                                }
-                                                else { @FormatDob(m.DateOfBirth) }
-                                            </td>
-                                            <td>@if (editing) { <input class="form-control form-control-sm" @bind="m.BloodGroup" /> } else { @m.BloodGroup }</td>
-                                            <td>@if (editing) { <input class="form-control form-control-sm" @bind="m.MobileNo" /> } else { @m.MobileNo }</td>
-                                            <td>@if (editing) { <input class="form-control form-control-sm" @bind="m.Email" /> } else { @m.Email }</td>
-                                            <td>@if (editing) { <input class="form-control form-control-sm" @bind="m.Nationality" /> } else { @m.Nationality }</td>
-                                            <td class="text-center">
-                                                @if (!_editAllExisting)
-                                                {
-                                                    @if (m.IsEditing)
-                                                    {
-                                                        <button type="button" class="btn btn-icon btn-icon-edit me-1" title="Save" aria-label="Save" @onclick="() => UpdateExistingRowAsync(m)"><i class="bi bi-check-lg" aria-hidden="true"></i></button>
-                                                        <button type="button" class="btn btn-icon btn-icon-delete" title="Cancel" aria-label="Cancel" @onclick="() => CancelEditExisting(m)"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
-                                                    }
-                                                    else
-                                                    {
-                                                        <button type="button" class="btn btn-icon btn-icon-edit" title="Edit" aria-label="Edit" @onclick="() => BeginEditExisting(m)"><i class="bi bi-pencil" aria-hidden="true"></i></button>
-                                                    }
-                                                }
-                                            </td>
-                                        </tr>
-                                    }
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            }
-        }
-        else
-        {
-            <div class="pr-search-box">
-                <div class="pr-search-intro">
-                    <span class="pr-search-intro-icon"><i class="bi bi-fingerprint" aria-hidden="true"></i></span>
-                    <div><strong>Face ID history</strong><span>Search a UHID to review the linked recipient and donor records.</span></div>
-                </div>
-                <div class="row g-3 align-items-end">
-                    <div class="col-md-3">
-                        <div class="pr-field-label">UHID Number</div>
-                        <div class="pr-autocomplete">
-                            <input id="preRegHistoryUhid" class="form-control" @bind="_historyUhid" @bind:event="oninput" @bind:after="OnHistoryUhidChangedAsync"
-                                   @onfocus="OpenHistoryUhidSuggestions" @onblur="HideHistoryUhidSuggestions"
-                                   aria-autocomplete="list" aria-controls="preRegHistoryUhidSuggestions" aria-expanded="@_showHistoryUhidSuggestions"
-                                   placeholder="Enter UHID Number" />
-                            @if (_showHistoryUhidSuggestions)
-                            {
-                                <div id="preRegHistoryUhidSuggestions" class="pr-autocomplete-menu" role="listbox" aria-label="Matching UHIDs">
-                                    @if (_loadingHistoryUhidSuggestions)
-                                    {
-                                        <div class="pr-autocomplete-status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Searching UHIDs…</div>
-                                    }
-                                    else if (_historyUhidSuggestions.Count == 0)
-                                    {
-                                        <div class="pr-autocomplete-status">No matching UHIDs found.</div>
-                                    }
-                                    else
-                                    {
-                                        @foreach (var suggestion in _historyUhidSuggestions)
-                                        {
-                                            <button type="button" class="pr-autocomplete-option" role="option"
-                                                    @onmousedown:preventDefault="true"
-                                                    @onmousedown="() => SelectHistoryUhidSuggestion(suggestion)"
-                                                    @onclick="() => SelectHistoryUhidSuggestion(suggestion)">
-                                                <span class="pr-autocomplete-avatar"><i class="bi bi-person" aria-hidden="true"></i></span>
-                                                <span class="pr-autocomplete-details">
-                                                    <strong>@suggestion.S("UhidNo")</strong>
-                                                    <small>@(string.IsNullOrWhiteSpace(suggestion.S("Name")) ? "Patient name unavailable" : suggestion.S("Name"))</small>
-                                                </span>
-                                                @if (!string.IsNullOrWhiteSpace(suggestion.S("MobileNo")))
-                                                {
-                                                    <span class="pr-autocomplete-mobile">@suggestion.S("MobileNo")</span>
-                                                }
-                                            </button>
-                                        }
-                                    }
-                                </div>
-                            }
-                        </div>
-                    </div>
-                    <div class="col-auto">
-                        <label class="pr-switch" title="Include all UHIDs in same case">
-                            <input type="checkbox" class="form-check-input" @bind="_historyIncludeAll" />
-                            Include All UHID
-                        </label>
-                    </div>
-                    <div class="col-auto">
-                        <button type="button" class="btn btn-primary" @onclick="SearchHistoryAsync" disabled="@_historySearching">
-                            <i class="bi bi-search" aria-hidden="true"></i> @(_historySearching ? "Searching..." : "Search")
-                        </button>
-                    </div>
-                    <div class="col-auto">
-                        @if (_history.Count > 0 || !string.IsNullOrWhiteSpace(_historyUhid))
-                        {
-                            <button type="button" class="btn btn-warning" @onclick="ClearHistory">
-                                <i class="bi bi-eraser" aria-hidden="true"></i> Clear
-                            </button>
-                        }
-                    </div>
-                </div>
+            <div class="col-auto">
+                @if (_history.Count > 0 || !string.IsNullOrWhiteSpace(_historyUhid))
+                {
+                    <button type="button" class="btn btn-warning" @onclick="ClearHistory">
+                        <i class="bi bi-eraser" aria-hidden="true"></i> Clear
+                    </button>
+                }
             </div>
-
-            <div class="d-flex align-items-center justify-content-between mt-3 mb-1 flex-wrap gap-2">
-                <div class="pr-section-title">
-                    <span class="pr-section-icon"><i class="bi bi-person-vcard" aria-hidden="true"></i></span>
-                    <span>Generated Face ID Records</span>
-                </div>
-                <div class="pr-count-pill">
-                    <i class="bi bi-list-check me-1" aria-hidden="true"></i>@_history.Count record(s)
-                </div>
-            </div>
-            <div class="pr-table-wrap" style="margin-top:8px;">
-                <table class="pr-table">
-                    <thead>
-                        <tr>
-                            <th style="width:50px;">#</th>
-                            <th>Recipient/Donor</th>
-                            <th>Face ID</th>
-                            <th>UHID</th>
-                            <th>Name</th>
-                            <th>Guardian Name</th>
-                            <th>Gender</th>
-                            <th>Date of Birth</th>
-                            <th>Blood Group</th>
-                            <th>Mobile No</th>
-                            <th>Email</th>
-                            <th>Nationality</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @if (_history.Count == 0)
-                        {
-                            <tr class="pr-empty">
-                                <td colspan="12">
-                                    <i class="bi bi-inbox" aria-hidden="true"></i>
-                                    No Face ID records found
-                                    <div class="small mt-1">Enter a UHID number above to view its registration history.</div>
-                                </td>
-                            </tr>
-                        }
-                        else
-                        {
-                            @for (var i = 0; i < _history.Count; i++)
-                            {
-                                var h = _history[i];
-                                <tr>
-                                    <td class="text-center">@(i + 1)</td>
-                                    <td>@h.S("Type")</td>
-                                    <td>@h.S("FingerId")</td>
-                                    <td>@h.S("UhidNo")</td>
-                                    <td class="fw-semibold">@h.S("Name")</td>
-                                    <td>@h.S("GuardianName")</td>
-                                    <td>@h.S("Gender")</td>
-                                    <td>@FormatDob(h.S("DateOfBirth"))</td>
-                                    <td>@h.S("BloodGroup")</td>
-                                    <td>@h.S("MobileNo")</td>
-                                    <td>@h.S("Email")</td>
-                                    <td>@h.S("Nationality")</td>
-                                </tr>
-                            }
-                        }
-                    </tbody>
-                </table>
-            </div>
-        }
+        </div>
     </div>
+
+    <div class="d-flex align-items-center justify-content-between mt-3 mb-1 flex-wrap gap-2">
+        <div class="pr-section-title">
+            <span class="pr-section-icon"><i class="bi bi-person-vcard" aria-hidden="true"></i></span>
+            <span>Generated Face ID Records</span>
+        </div>
+        <div class="pr-count-pill">
+            <i class="bi bi-list-check me-1" aria-hidden="true"></i>@_history.Count record(s)
+        </div>
+    </div>
+    <div class="pr-table-wrap" style="margin-top:8px;">
+        <table class="pr-table">
+            <thead>
+                <tr>
+                    <th style="width:50px;">#</th>
+                    <th>Recipient/Donor</th>
+                    <th>Face ID</th>
+                    <th>UHID</th>
+                    <th>Name</th>
+                    <th>Guardian Name</th>
+                    <th>Gender</th>
+                    <th>Date of Birth</th>
+                    <th>Blood Group</th>
+                    <th>Mobile No</th>
+                    <th>Email</th>
+                    <th>Nationality</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_history.Count == 0)
+                {
+                    <tr class="pr-empty">
+                        <td colspan="12">
+                            <i class="bi bi-inbox" aria-hidden="true"></i>
+                            No Face ID records found
+                            <div class="small mt-1">Enter a UHID number above to view its registration history.</div>
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    @for (var i = 0; i < _history.Count; i++)
+                    {
+                        var h = _history[i];
+                        <tr>
+                            <td class="text-center">@(i + 1)</td>
+                            <td>@h.S("Type")</td>
+                            <td>@h.S("FingerId")</td>
+                            <td>@h.S("UhidNo")</td>
+                            <td class="fw-semibold">@h.S("Name")</td>
+                            <td>@h.S("GuardianName")</td>
+                            <td>@h.S("Gender")</td>
+                            <td>@FormatDob(h.S("DateOfBirth"))</td>
+                            <td>@h.S("BloodGroup")</td>
+                            <td>@h.S("MobileNo")</td>
+                            <td>@h.S("Email")</td>
+                            <td>@h.S("Nationality")</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+}
+</div>
 </div>
 
 
@@ -494,7 +544,6 @@
                 </div>
                 <div class="modal-body pr-registration-modal-body">
                     <div class="row g-3">
-                        <div class="col-12"><div class="pr-form-section"><i class="bi bi-card-heading" aria-hidden="true"></i><span>Registration details</span></div></div>
                         <div class="col-md-3">
                             <label class="form-label fw-semibold">UHID / Registration ID <span class="req-star">*</span></label>
                             <div class="input-group">
@@ -505,20 +554,33 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label fw-semibold">Unit Code <span class="req-star">*</span></label>
-                            <select class="form-select" @bind="_newPatient.UNITCODE">
+                            <select class="form-select" @bind="_newPatient.UNITCODE" @bind:after="LoadNextIdsPreviewAsync">
                                 <option value="">Select unit</option>
                                 @foreach (var u in _units)
                                 {
-                                    <option value="@u.S("U_Code")">@u.S("U_Code") - @u.S("U_Name")</option>
+                                    <option value="@u.S("U_Code")">@u.S("U_Name") (@u.S("U_Code"))</option>
                                 }
                             </select>
                         </div>
-                        <div class="col-12"><div class="pr-form-section"><i class="bi bi-person-lines-fill" aria-hidden="true"></i><span>Patient name</span></div></div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Face ID</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-white"><i class="bi bi-fingerprint" aria-hidden="true"></i></span>
+                                <input class="form-control fw-semibold" value="@_faceIdPreview" readonly placeholder="Not set for this unit" />
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row g-3">
                         <div class="col-md-2">
                             <label class="form-label fw-semibold">Title <span class="req-star">*</span></label>
                             <select class="form-select" @bind="_newPatient.TITLE">
                                 <option value="">Select</option>
-                                <option>Mr</option><option>Mrs</option><option>Ms</option><option>Dr</option><option>Baby</option><option>Master</option>
+                                <option>Mr</option>
+                                <option>Mrs</option>
+                                <option>Ms</option>
+                                <option>Dr</option>
+                                <option>Baby</option>
+                                <option>Master</option>
                             </select>
                         </div>
                         <div class="col-md-2">
@@ -536,9 +598,8 @@
                         <div class="col-md-3">
                             <label class="form-label fw-semibold">Patient Name (Full Name) <span class="req-star">*</span></label>
                             <input class="form-control" @bind="_newPatient.NAME" @bind:event="oninput" placeholder="Enter full name (auto-filled from First/Middle/Last)" />
-                         </div>
+                        </div>
 
-                        <div class="col-12"><div class="pr-form-section"><i class="bi bi-person-vcard" aria-hidden="true"></i><span>Personal details</span></div></div>
                         <div class="col-md-2">
                             <label class="form-label fw-semibold">Father / Guardian Name <span class="req-star">*</span></label>
                             <input class="form-control" @bind="_newPatient.FATHERNAME" />
@@ -561,16 +622,20 @@
                             <label class="form-label fw-semibold">Blood Group <span class="req-star">*</span></label>
                             <select class="form-select" @bind="_newPatient.BLOODGROUP">
                                 <option value="">--Select--</option>
-                                <option>A+</option><option>A-</option><option>B+</option><option>B-</option>
-                                <option>AB+</option><option>AB-</option><option>O+</option><option>O-</option>
+                                <option>A+</option>
+                                <option>A-</option>
+                                <option>B+</option>
+                                <option>B-</option>
+                                <option>AB+</option>
+                                <option>AB-</option>
+                                <option>O+</option>
+                                <option>O-</option>
                             </select>
                         </div>
                         <div class="col-md-2">
                             <label class="form-label fw-semibold">Nationality <span class="req-star">*</span></label>
                             <input class="form-control" @bind="_newPatient.NATIONALITY" />
                         </div>
-
-                        <div class="col-12"><div class="pr-form-section"><i class="bi bi-telephone" aria-hidden="true"></i><span>Contact and address</span></div></div>
                         <div class="col-md-2">
                             <label class="form-label fw-semibold">Mobile Number <span class="req-star">*</span></label>
                             <input class="form-control" @bind="_newPatient.MOBILENUMBER" />
@@ -601,7 +666,6 @@
                             <input class="form-control" @bind="_newPatient.PINCODE" />
                         </div>
 
-                        <div class="col-12"><div class="pr-form-section"><i class="bi bi-shield-check" aria-hidden="true"></i><span>Identity documents <small>Optional</small></span></div></div>
                         <div class="col-md-2">
                             <label class="form-label">Aadhaar No</label>
                             <input class="form-control" @bind="_newPatient.AADHARNO" />
@@ -685,9 +749,9 @@
         public string Nationality { get; set; } = "";
         public bool IsEditing { get; set; }
         // snapshot for cancel
-        public string OType=""; public string OName=""; public string OG=""; public string OGender=""; public string ODob=""; public string OBg=""; public string OMobile=""; public string OEmail=""; public string ONat="";
-        public void Snapshot() { OType=Type; OName=Name; OG=GuardianName; OGender=Gender; ODob=DateOfBirth; OBg=BloodGroup; OMobile=MobileNo; OEmail=Email; ONat=Nationality; }
-        public void Restore() { Type=OType; Name=OName; GuardianName=OG; Gender=OGender; DateOfBirth=ODob; BloodGroup=OBg; MobileNo=OMobile; Email=OEmail; Nationality=ONat; }
+        public string OType = ""; public string OName = ""; public string OG = ""; public string OGender = ""; public string ODob = ""; public string OBg = ""; public string OMobile = ""; public string OEmail = ""; public string ONat = "";
+        public void Snapshot() { OType = Type; OName = Name; OG = GuardianName; OGender = Gender; ODob = DateOfBirth; OBg = BloodGroup; OMobile = MobileNo; OEmail = Email; ONat = Nationality; }
+        public void Restore() { Type = OType; Name = OName; GuardianName = OG; Gender = OGender; DateOfBirth = ODob; BloodGroup = OBg; MobileNo = OMobile; Email = OEmail; Nationality = ONat; }
     }
 
     private sealed class NewPatientModel
@@ -765,7 +829,7 @@
         {
             await Task.Delay(220);
             if (request != _uhidSuggestionRequest || _searchByMobile || prefix != _searchValue.Trim()) return;
-            var matches = await Repo.SearchPatientUhidSuggestionsAsync(prefix);
+            var matches = await Repo.SearchPatientUhidSuggestionsAsync(prefix, 8, Units.SelectedUnit);
             if (request != _uhidSuggestionRequest || _searchByMobile || prefix != _searchValue.Trim()) return;
             _uhidSuggestions = matches;
             _showUhidSuggestions = true;
@@ -834,7 +898,7 @@
         {
             await Task.Delay(220);
             if (request != _historySuggestionRequest || prefix != _historyUhid.Trim()) return;
-            var matches = await Repo.SearchPatientUhidSuggestionsAsync(prefix);
+            var matches = await Repo.SearchPatientUhidSuggestionsAsync(prefix, 8, Units.SelectedUnit);
             if (request != _historySuggestionRequest || prefix != _historyUhid.Trim()) return;
             _historyUhidSuggestions = matches;
             _showHistoryUhidSuggestions = true;
@@ -885,6 +949,7 @@
     private bool _savingNewPatient;
     private NewPatientModel _newPatient = new();
     private List<Row> _units = new();
+    private string _faceIdPreview = "";
 
     private string _user = "";
     private int _editRefId; // old ViewState["UhidForEdit"]
@@ -893,7 +958,49 @@
     {
         var state = await AuthProvider.GetAuthenticationStateAsync();
         _user = state.User.Identity?.Name ?? "system";
-        try { _units = await Repo.ListUnitsAsyncRows(); } catch { _units = new(); }
+        await Units.EnsureLoadedAsync();
+        try
+        {
+            _units = (await Repo.ListUnitsAsyncRows())
+                .Where(u => Units.IsUnitAllowed(u.S("U_Code")))
+                .ToList();
+        }
+        catch { _units = new(); }
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        _uhidSuggestions.Clear();
+        _historyUhidSuggestions.Clear();
+        if (_units.Any(u => string.Equals(u.S("U_Code"), Units.SelectedUnit, StringComparison.OrdinalIgnoreCase)))
+            _newPatient.UNITCODE = Units.SelectedUnit;
+        if (_showNewPatient)
+            await LoadNextIdsPreviewAsync();
+    }
+
+    private async Task LoadNextIdsPreviewAsync()
+    {
+        try
+        {
+            _faceIdPreview = await Repo.GetNextFaceIdPreviewAsync(_newPatient.UNITCODE);
+        }
+        catch
+        {
+            _faceIdPreview = "";
+        }
+        try
+        {
+            var next = await Repo.GetNextPatientUhidAsync(_newPatient.UNITCODE);
+            if (!string.IsNullOrWhiteSpace(next))
+            {
+                _newPatient.UHID = next;
+                _newPatient.REGISTRATIONID = next; // same value
+            }
+        }
+        catch
+        {
+            // keep form usable even if generation fails
+        }
     }
 
     private bool _select2Ready;
@@ -917,14 +1024,12 @@
         OnSearchModeChanged();
         // Open new patient (TBLPATIENT - OTMS_Blazor) form.
         _newPatient = new NewPatientModel();
+        _faceIdPreview = "";
+        if (_units.Any(u => string.Equals(u.S("U_Code"), Units.SelectedUnit, StringComparison.OrdinalIgnoreCase)))
+            _newPatient.UNITCODE = Units.SelectedUnit;
         try
         {
-            var next = await Repo.GetNextPatientUhidAsync();
-            if (!string.IsNullOrWhiteSpace(next))
-            {
-                _newPatient.UHID = next;
-                _newPatient.REGISTRATIONID = next; // same value
-            }
+            await LoadNextIdsPreviewAsync();
         }
         catch
         {
@@ -979,6 +1084,7 @@
 
         if (string.IsNullOrWhiteSpace(_newPatient.UHID)) return "UHID / Registration ID is required.";
         if (string.IsNullOrWhiteSpace(_newPatient.UNITCODE)) return "Unit Code is required.";
+        if (!Units.IsUnitAllowed(_newPatient.UNITCODE)) return "You are not authorised for the selected unit.";
         if (string.IsNullOrWhiteSpace(_newPatient.TITLE)) return "Title is required.";
         if (string.IsNullOrWhiteSpace(_newPatient.FIRSTNAME)) return "First Name is required.";
         if (!IsAlphaSpace(_newPatient.FIRSTNAME)) return "First Name is invalid.";
@@ -1160,7 +1266,7 @@
             MergeExistingGridIntoPending();
 
             // Look up both search modes in the primary database's patient table.
-            var patient = await Repo.FindPreRegistrationPersonAsync(val, _searchByMobile);
+            var patient = await Repo.FindPreRegistrationPersonAsync(val, _searchByMobile, Units.SelectedUnit);
 
             if (patient == null)
             {
@@ -1340,7 +1446,7 @@
             _existingSearching = true;
             _editAllExisting = false;
             _editRefId = await Repo.GetPreRegistrationRefNoAsync(val);
-            var rows = await Repo.PreRegistrationHistoryAsync(val, includeAll: true);
+            var rows = await Repo.PreRegistrationHistoryAsync(val, includeAll: true, Units.SelectedUnit);
             _existingMembers = rows.Select(r => new ExistingMember
             {
                 Type = r.S("Type"),
@@ -1423,7 +1529,7 @@
                 }
             }
 
-            await Repo.UpdatePreRegistrationRowAsync(m.Type, m.UhidNo, m.Name ?? "", m.GuardianName ?? "", NormalizeGender(m.Gender), m.DateOfBirth ?? "", m.BloodGroup ?? "", m.MobileNo ?? "", m.Email ?? "", m.Nationality ?? "");
+            await Repo.UpdatePreRegistrationRowAsync(m.Type, m.UhidNo, m.Name ?? "", m.GuardianName ?? "", NormalizeGender(m.Gender), NormalizeDobForSql(m.DateOfBirth), m.BloodGroup ?? "", m.MobileNo ?? "", m.Email ?? "", m.Nationality ?? "");
             m.IsEditing = false;
             Toasts.ShowSuccess("Record Updated Successfully.");
             await CheckRecipientWarningAsync(m.UhidNo);
@@ -1454,7 +1560,7 @@
             var updated = false;
             foreach (var m in _existingMembers)
             {
-                await Repo.UpdatePreRegistrationRowAsync(m.Type, m.UhidNo, m.Name ?? "", m.GuardianName ?? "", NormalizeGender(m.Gender), m.DateOfBirth ?? "", m.BloodGroup ?? "", m.MobileNo ?? "", m.Email ?? "", m.Nationality ?? "");
+                await Repo.UpdatePreRegistrationRowAsync(m.Type, m.UhidNo, m.Name ?? "", m.GuardianName ?? "", NormalizeGender(m.Gender), NormalizeDobForSql(m.DateOfBirth), m.BloodGroup ?? "", m.MobileNo ?? "", m.Email ?? "", m.Nationality ?? "");
                 updated = true;
             }
             _editAllExisting = false;
@@ -1473,12 +1579,20 @@
     {
         var val = (_existingSearch ?? "").Trim();
         if (string.IsNullOrWhiteSpace(val)) return;
-        var rows = await Repo.PreRegistrationHistoryAsync(val, includeAll: true);
+        var rows = await Repo.PreRegistrationHistoryAsync(val, includeAll: true, Units.SelectedUnit);
         _existingMembers = rows.Select(r => new ExistingMember
         {
-            Type = r.S("Type"), FingerId = r.S("FingerId"), UhidNo = r.S("UhidNo"), Name = r.S("Name"),
-            GuardianName = r.S("GuardianName"), Gender = NormalizeGender(r.S("Gender")), DateOfBirth = r.S("DateOfBirth"),
-            BloodGroup = r.S("BloodGroup"), MobileNo = r.S("MobileNo"), Email = r.S("Email"), Nationality = r.S("Nationality")
+            Type = r.S("Type"),
+            FingerId = r.S("FingerId"),
+            UhidNo = r.S("UhidNo"),
+            Name = r.S("Name"),
+            GuardianName = r.S("GuardianName"),
+            Gender = NormalizeGender(r.S("Gender")),
+            DateOfBirth = r.S("DateOfBirth"),
+            BloodGroup = r.S("BloodGroup"),
+            MobileNo = r.S("MobileNo"),
+            Email = r.S("Email"),
+            Nationality = r.S("Nationality")
         }).ToList();
     }
 
@@ -1576,7 +1690,7 @@
                     p.Name?.Trim() ?? "",
                     p.GuardianName?.Trim() ?? "",
                     p.Gender?.Trim() ?? "",
-                    p.DateOfBirth?.Trim() ?? "",
+                    NormalizeDobForSql(p.DateOfBirth),
                     p.BloodGroup?.Trim() ?? "",
                     p.MobileNo?.Trim() ?? "",
                     p.Email?.Trim() ?? "",
@@ -1584,7 +1698,7 @@
             }
 
             int refId = _editRefId; // old ViewState["UhidForEdit"] (0 when not editing existing)
-            var affected = await Repo.SavePreRegistrationsAsync(dt, _user, refId);
+            var affected = await Repo.SavePreRegistrationsAsync(dt, _user, refId, Units.SelectedUnit);
 
             // Old: affected==0 => success; affected>0 => partial
             if (affected == 0)
@@ -1643,7 +1757,7 @@
         try
         {
             _historySearching = true;
-            _history = await Repo.PreRegistrationHistoryAsync(uhid, includeAll);
+            _history = await Repo.PreRegistrationHistoryAsync(uhid, includeAll, Units.SelectedUnit);
             if (_history.Count == 0 && showEmptyWarning)
                 Toasts.ShowWarning("No Record(s) found !");
         }
@@ -1671,4 +1785,9 @@
     }
 
     private static string FormatDob(string? value) => OtmsRepository.FormatDateString(value);
+    private static string NormalizeDobForSql(string? value)
+    {
+        var dt = OtmsRepository.ParseDateFlexible(value);
+        return dt.HasValue ? dt.Value.ToString("dd-MMM-yyyy", System.Globalization.CultureInfo.InvariantCulture) : (value ?? "").Trim();
+    }
 }

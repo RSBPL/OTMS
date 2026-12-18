@@ -3,53 +3,155 @@
 @rendermode InteractiveServer
 @inject OtmsRepository Repo
 @inject ToastService Toasts
+@inject UnitAccessService Units
 
 <PageTitle>Privilege Master - OTMS</PageTitle>
 
-<PageHeader Title="Privilege Master" Subtitle="Grant menus to a role. Changes take effect the next time the user signs in." />
+<div class="priv-page">
+    <PageHeader Title="Privilege Master" Subtitle="Grant menus to a role for a unit code. Changes take effect the next time the user signs in." />
 
-<div class="card">
-    <div class="table-toolbar">
-        <label class="form-label mb-0 me-2">Role</label>
-        <select class="form-select" style="max-width:260px" value="@_selectedRole" @onchange="OnRoleChanged">
-            @foreach (var r in _roles)
-            {
-                <option value="@r.RoleDescription">@r.RoleDescription</option>
-            }
-        </select>
-        <input class="form-control" placeholder="Search menu..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
-        <TablePager Total="FilteredMenus.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
-        <div class="ms-auto d-flex gap-2">
-            <button class="btn btn-sm btn-outline-primary" @onclick="() => SetAllAsync(true)">Grant all</button>
-            <button class="btn btn-sm btn-outline-secondary" @onclick="() => SetAllAsync(false)">Clear all</button>
+    <UnitFilter OnChanged="OnUnitChanged" />
+
+    <div class="priv-toolbar">
+        <div class="priv-toolbar-main">
+            <div class="priv-field priv-field-role">
+                <label class="priv-label" for="privRole">Role</label>
+                <select id="privRole" class="form-select" value="@_selectedRole" @onchange="OnRoleChanged">
+                    @foreach (var r in UnitRoles)
+                    {
+                        <option value="@r.RoleDescription">@r.RoleDescription</option>
+                    }
+                </select>
+            </div>
+
+            <div class="priv-field priv-field-search">
+                <label class="priv-label" for="privSearch">Search menu</label>
+                <div class="priv-search-wrap">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input id="privSearch" class="form-control" placeholder="Search code, menu or URL..."
+                           @bind="_search" @bind:event="oninput" @bind:after="() => _page = 1" />
+                </div>
+            </div>
+        </div>
+
+        <div class="priv-toolbar-actions">
+            <button type="button" class="btn btn-sm priv-btn-allow" @onclick="() => SetAllAsync(true)">
+                <i class="bi bi-check2-circle" aria-hidden="true"></i>
+                Grant all
+            </button>
+            <button type="button" class="btn btn-sm priv-btn-clear" @onclick="() => SetAllAsync(false)">
+                <i class="bi bi-slash-circle" aria-hidden="true"></i>
+                Clear all
+            </button>
         </div>
     </div>
 
-    <div class="table-responsive">
-        <table class="table table-hover align-middle">
-            <thead>
-                <tr><th style="width:90px">Allowed</th><th>Code</th><th>Menu</th><th>Legacy URL</th></tr>
-            </thead>
-            <tbody>
-                @foreach (var m in PagedMenus)
-                {
+@*     <div class="priv-summary">
+        <div class="priv-summary-card">
+            <span class="priv-summary-icon"><i class="bi bi-person-badge" aria-hidden="true"></i></span>
+            <div>
+                <div class="priv-summary-label">Role</div>
+                <div class="priv-summary-value">@(_selectedRole.Length == 0 ? "—" : _selectedRole)</div>
+            </div>
+        </div>
+        <div class="priv-summary-card">
+            <span class="priv-summary-icon"><i class="bi bi-building" aria-hidden="true"></i></span>
+            <div>
+                <div class="priv-summary-label">Unit code</div>
+                <div class="priv-summary-value">@UnitLabel(_unitCode)</div>
+            </div>
+        </div>
+        <div class="priv-summary-card">
+            <span class="priv-summary-icon priv-summary-icon-ok"><i class="bi bi-shield-check" aria-hidden="true"></i></span>
+            <div>
+                <div class="priv-summary-label">Allowed menus</div>
+                <div class="priv-summary-value">@AllowedCount <span class="priv-summary-total">/ @_menus.Count</span></div>
+            </div>
+        </div>
+        <div class="priv-summary-card">
+            <span class="priv-summary-icon priv-summary-icon-muted"><i class="bi bi-sliders" aria-hidden="true"></i></span>
+            <div>
+                <div class="priv-summary-label">Shown</div>
+                <div class="priv-summary-value">@FilteredMenus.Count</div>
+            </div>
+        </div>
+    </div>
+ *@
+    <div class="card priv-card">
+        <div class="priv-card-head">
+            <div>
+                <h2>Menu access</h2>
+                <p>Turn a menu on or off for this role and unit code.</p>
+            </div>
+            <div class="priv-legend">
+                <span><i class="priv-dot priv-dot-on" aria-hidden="true"></i>Allowed</span>
+                <span><i class="priv-dot priv-dot-off" aria-hidden="true"></i>Blocked</span>
+            </div>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table align-middle mb-0 priv-table">
+                <thead>
                     <tr>
-                        <td>
-                            <input class="form-check-input" type="checkbox"
-                                   checked="@IsAllowed(m.MenuCode)"
-                                   @onchange="e => ToggleAsync(m.MenuCode, (bool?)e.Value == true)" />
-                        </td>
-                        <td><span class="chip">@m.MenuCode</span></td>
-                        <td style="padding-left:@(Depth(m.MenuCode) * 18)px" class="fw-semibold">@m.MenuDescription</td>
-                        <td class="text-muted small">@m.URL</td>
+                        <th style="width:110px">Access</th>
+                        <th style="width:120px">Code</th>
+                        <th>Menu</th>
+                        <th>Legacy URL</th>
                     </tr>
-                }
-                @if (FilteredMenus.Count == 0)
-                {
-                    <tr><td colspan="4" class="text-center text-muted py-4">No menus found.</td></tr>
-                }
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    @foreach (var m in PagedMenus)
+                    {
+                        var allowed = IsAllowed(m.MenuCode);
+                        var depth = Depth(m.MenuCode);
+                        <tr class="@(depth == 0 ? "priv-row-root" : "")">
+                            <td>
+                                <div class="form-check form-switch priv-switch mb-0">
+                                    <input class="form-check-input" type="checkbox" role="switch"
+                                           id="privMenu_@SafeId(m.MenuCode)"
+                                           checked="@allowed"
+                                           aria-label="Allow menu @m.MenuCode"
+                                           @onchange="e => ToggleAsync(m.MenuCode, (bool?)e.Value == true)" />
+                                </div>
+                            </td>
+                            <td><span class="priv-code">@m.MenuCode</span></td>
+                            <td>
+                                <div class="priv-menu-cell" style="padding-left:@(depth * 22)px">
+                                    @if (depth == 0)
+                                    {
+                                        <i class="bi bi-folder2-open priv-menu-icon" aria-hidden="true"></i>
+                                    }
+                                    else
+                                    {
+                                        <i class="bi bi-arrow-return-right priv-menu-icon priv-menu-icon-sub" aria-hidden="true"></i>
+                                    }
+                                    <span class="@(depth == 0 ? "fw-bold" : "priv-menu-sub")">@m.MenuDescription</span>
+                                </div>
+                            </td>
+                            <td class="priv-url">@m.URL</td>
+                        </tr>
+                    }
+                    @if (FilteredMenus.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="4">
+                                <div class="priv-empty">
+                                    <i class="bi bi-inbox" aria-hidden="true"></i>
+                                    <div>No menus found.</div>
+                                    <span>Try a different search or unit code.</span>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+                    <div class="p-3 border-top">
+                <TablePager Total="FilteredMenus.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
+            </div>
+            <div class="priv-card-foot">
+            Showing @PagedMenus.Count of @FilteredMenus.Count menus.
+        </div>
     </div>
 </div>
 
@@ -57,49 +159,97 @@
     private List<RoleRecord> _roles = new();
     private List<MenuRecord> _menus = new();
     private List<PrivilegeRecord> _privileges = new();
+    private List<PrivilegeRecord> _unitPrivileges = new();
     private string _search = "";
+    private string _selectedRole = "";
+    private string _unitCode = "";
     private int _page = 1;
-    private const int PageSize = 7;
+    private const int PageSize = 15;
+    private List<MenuRecord> PagedMenus => FilteredMenus.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
+
+    private List<RoleRecord> UnitRoles => _roles.Where(r =>
+    {
+        var code = (r.UnitCode ?? string.Empty).Trim();
+        return code.Length == 0 || code == "0"
+            || string.IsNullOrWhiteSpace(_unitCode)
+            || string.Equals(code, _unitCode, StringComparison.OrdinalIgnoreCase);
+    }).ToList();
+
     private List<MenuRecord> FilteredMenus => _menus.Where(m =>
         string.IsNullOrWhiteSpace(_search)
         || (m.MenuCode ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)
         || (m.MenuDescription ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)
         || (m.URL ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
-    private List<MenuRecord> PagedMenus => FilteredMenus.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
-    private void ResetPage() => _page = 1;
-    private string _selectedRole = "";
+
+    private int AllowedCount => _menus.Count(m => IsAllowed(m.MenuCode));
 
     protected override async Task OnInitializedAsync()
     {
+        await Units.EnsureLoadedAsync();
         _roles = await Repo.ListRolesAsync();
         _menus = await Repo.ListMenusAsync();
-        _selectedRole = _roles.FirstOrDefault()?.RoleDescription ?? "ADMIN";
+        _unitCode = Units.SelectedUnit;
+        _selectedRole = UnitRoles.FirstOrDefault()?.RoleDescription ?? _roles.FirstOrDefault()?.RoleDescription ?? "ADMIN";
+        await LoadPrivilegesAsync();
+    }
+
+    private async Task OnUnitChanged(string _)
+    {
+        _page = 1;
+        _unitCode = Units.SelectedUnit;
+        if (UnitRoles.All(r => !string.Equals(r.RoleDescription, _selectedRole, StringComparison.OrdinalIgnoreCase)))
+            _selectedRole = UnitRoles.FirstOrDefault()?.RoleDescription ?? _selectedRole;
         await LoadPrivilegesAsync();
     }
 
     private async Task LoadPrivilegesAsync()
-        => _privileges = await Repo.ListPrivilegesAsync();
+    {
+        _privileges = await Repo.ListPrivilegesAsync();
+        _unitPrivileges = await Repo.ListUnitPrivilegesAsync(_unitCode);
+    }
 
     private static int Depth(string code) => code.Count(c => c == '.');
 
+    private static string SafeId(string code) => new string((code ?? string.Empty).Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
+
+    private string UnitLabel(string code)
+    {
+        code = (code ?? string.Empty).Trim();
+        if (code.Length == 0) return "—";
+        var unit = Units.AuthorizedUnits.FirstOrDefault(u => string.Equals(u.Code, code, StringComparison.OrdinalIgnoreCase));
+        return unit == null ? code : $"{unit.Name} ({code})";
+    }
+
     private bool IsAllowed(string menuCode)
-        => _privileges.Any(p =>
+    {
+        var unitRow = _unitPrivileges.FirstOrDefault(p =>
+            string.Equals(p.Role, _selectedRole, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(p.MenuCode, menuCode, StringComparison.OrdinalIgnoreCase));
+        if (unitRow != null) return unitRow.Status == "1";
+        return _privileges.Any(p =>
             string.Equals(p.Role, _selectedRole, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(p.MenuCode, menuCode, StringComparison.OrdinalIgnoreCase) &&
             p.Status == "1");
+    }
 
     private async Task OnRoleChanged(ChangeEventArgs e)
     {
+        _page = 1;
         _selectedRole = e.Value?.ToString() ?? "";
         await LoadPrivilegesAsync();
     }
 
     private async Task ToggleAsync(string menuCode, bool allowed)
     {
+        if (string.IsNullOrWhiteSpace(_unitCode))
+        {
+            Toasts.ShowError("Please select a unit code.");
+            return;
+        }
         try
         {
-            await Repo.SetPrivilegeAsync(_selectedRole, menuCode, allowed);
-            Toasts.ShowSuccess($"{_selectedRole}: menu {menuCode} {(allowed ? "granted" : "revoked")}.");
+            await Repo.SetUnitPrivilegeAsync(_unitCode, _selectedRole, menuCode, allowed);
+            Toasts.ShowSuccess($"{_selectedRole} ({UnitLabel(_unitCode)}): menu {menuCode} {(allowed ? "granted" : "revoked")}.");
             await LoadPrivilegesAsync();
         }
         catch (Exception ex)
@@ -110,11 +260,18 @@
 
     private async Task SetAllAsync(bool allowed)
     {
+        if (string.IsNullOrWhiteSpace(_unitCode))
+        {
+            Toasts.ShowError("Please select a unit code.");
+            return;
+        }
         try
         {
             foreach (var m in _menus)
-                await Repo.SetPrivilegeAsync(_selectedRole, m.MenuCode, allowed);
-            Toasts.ShowSuccess(allowed ? "All menus granted." : "All menus cleared.");
+                await Repo.SetUnitPrivilegeAsync(_unitCode, _selectedRole, m.MenuCode, allowed);
+            Toasts.ShowSuccess(allowed
+                ? $"All menus granted for {_selectedRole} ({UnitLabel(_unitCode)})."
+                : $"All menus cleared for {_selectedRole} ({UnitLabel(_unitCode)}).");
             await LoadPrivilegesAsync();
         }
         catch (Exception ex)
@@ -123,4 +280,3 @@
         }
     }
 }
-

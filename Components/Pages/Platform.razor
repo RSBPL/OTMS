@@ -1,0 +1,629 @@
+@page "/platform"
+@page "/plateform"
+@attribute [AllowAnonymous]
+@layout LoginLayout
+@rendermode InteractiveServer
+@inject AuthService Auth
+@inject ToastService Toasts
+@inject IConfiguration Config
+
+<PageTitle>Platform Administration - OTMS</PageTitle>
+
+<div class="platform-page">
+    <header class="platform-topbar">
+        <div class="platform-topbar-inner">
+            <a class="platform-brand" href="/login">
+                <span class="platform-brand-logo"><img src="Images/logo1.png" alt="OTMS" /></span>
+                <span class="platform-brand-text"><strong>OTMS</strong><small>Platform administration</small></span>
+            </a>
+            <div class="platform-topbar-right">
+                <span class="platform-secure"><i class="bi bi-patch-check-fill" aria-hidden="true"></i> Token protected</span>
+                <a class="platform-topbar-link" href="/login"><i class="bi bi-box-arrow-in-left" aria-hidden="true"></i> Staff sign in</a>
+            </div>
+        </div>
+    </header>
+
+    <main class="platform-main">
+        @if (!_unlocked)
+        {
+            <section class="platform-locked">
+                <span class="platform-locked-icon"><i class="bi bi-shield-lock" aria-hidden="true"></i></span>
+                <h1>Platform access is locked</h1>
+                <p>Enter the platform token to view and manage platform administrators.</p>
+                <button type="button" class="platform-btn primary lg" @onclick="OpenTokenModal">
+                    <i class="bi bi-key" aria-hidden="true"></i> Enter platform token
+                </button>
+            </section>
+        }
+        else
+        {
+            <div class="platform-hero">
+                <div>
+                    <span class="platform-eyebrow"><i class="bi bi-grid-1x2" aria-hidden="true"></i> ADMIN CONTROL</span>
+                    <h2>Platform administrators</h2>
+                    <p>Create and manage admin accounts with full access to every OTMS module.</p>
+                </div>
+                <button type="button" class="platform-btn primary lg" @onclick="OpenAdd">
+                    <i class="bi bi-plus-lg" aria-hidden="true"></i> Add platform admin
+                </button>
+            </div>
+
+            <section class="platform-stats" aria-label="Platform admin summary">
+                <div class="platform-stat">
+                    <span class="platform-stat-icon"><i class="bi bi-people" aria-hidden="true"></i></span>
+                    <div>
+                        <span class="platform-stat-label">Platform admins</span>
+                        <strong>@_admins.Count</strong>
+                        <small>Full access accounts</small>
+                    </div>
+                </div>
+                <div class="platform-stat">
+                    <span class="platform-stat-icon"><i class="bi bi-database-lock" aria-hidden="true"></i></span>
+                    <div>
+                        <span class="platform-stat-label">Primary sign-in</span>
+                        <strong class="platform-stat-text">@(_primary.HasCredential ? _primary.AdminId : "Not set")</strong>
+                        <small>@(_primary.HasCredential ? "Credential saved in Sft_Settings" : "Sft_Settings has no credential")</small>
+                    </div>
+                </div>
+                <div class="platform-stat">
+                    <span class="platform-stat-icon"><i class="bi bi-shield-lock" aria-hidden="true"></i></span>
+                    <div>
+                        <span class="platform-stat-label">Access level</span>
+                        <strong class="platform-stat-text">TP</strong>
+                        <small>All OTMS modules and menus</small>
+                    </div>
+                </div>
+            </section>
+
+            <section class="platform-grid-card" aria-label="Platform administrators">
+                <div class="platform-grid-head">
+                    <div class="platform-grid-title">
+                        <h3>Admin accounts</h3>
+                        <span class="platform-count-pill"><i class="bi bi-person-check" aria-hidden="true"></i> @_admins.Count admin@(_admins.Count == 1 ? "" : "s")</span>
+                    </div>
+                    <div class="platform-search">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <input type="text" placeholder="Search admin ID..." aria-label="Search admin ID" @bind="_search" @bind:event="oninput" />
+                    </div>
+                </div>
+
+                @if (_loading)
+                {
+                    <div class="platform-loading"><span class="platform-spinner"></span> Loading platform admins...</div>
+                }
+                else if (_admins.Count == 0)
+                {
+                    <div class="platform-empty">
+                        <span class="platform-empty-icon"><i class="bi bi-person-plus" aria-hidden="true"></i></span>
+                        <h4>No platform admins yet</h4>
+                        <p>Create the first admin ID with full access to every OTMS module.</p>
+                        <button type="button" class="platform-btn primary" @onclick="OpenAdd">
+                            <i class="bi bi-plus-lg" aria-hidden="true"></i> Add platform admin
+                        </button>
+                    </div>
+                }
+                else if (FilteredAdmins.Count == 0)
+                {
+                    <div class="platform-empty small">No admin ID matches "@_search".</div>
+                }
+                else
+                {
+                    <div class="platform-table-wrap">
+                        <table class="platform-table">
+                            <thead>
+                                <tr>
+                                    <th>Admin ID</th>
+                                    <th>Access</th>
+                                    <th>Saved in</th>
+                                    <th class="text-end">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var admin in FilteredAdmins)
+                                {
+                                    <tr @key="admin.AdminId">
+                                        <td>
+                                            <div class="platform-admin-cell">
+                                                <span class="platform-avatar">@Initial(admin.AdminId)</span>
+                                                <div>
+                                                    <strong>@admin.AdminId</strong>
+                                                    @if (admin.IsPrimary)
+                                                    {
+                                                        <span class="platform-tag">Primary</span>
+                                                    }
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td><span class="platform-badge full"><i class="bi bi-shield-check" aria-hidden="true"></i> Full access</span></td>
+                                        <td>
+                                            <span class="platform-source">
+                                                <i class="bi @(admin.IsPrimary ? "bi-database-lock" : "bi-database")" aria-hidden="true"></i>
+                                                Sft_Settings
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <div class="platform-actions">
+                                                <button type="button" class="platform-icon-btn" title="Sign in as @admin.AdminId" aria-label="Sign in as @admin.AdminId" @onclick="() => OpenSignIn(admin)">
+                                                    <i class="bi bi-box-arrow-in-right" aria-hidden="true"></i>
+                                                </button>
+                                                <button type="button" class="platform-icon-btn" title="Edit @admin.AdminId" aria-label="Edit @admin.AdminId" @onclick="() => OpenEdit(admin)">
+                                                    <i class="bi bi-pencil-square" aria-hidden="true"></i>
+                                                </button>
+                                                <button type="button" class="platform-icon-btn danger" title="Delete @admin.AdminId" aria-label="Delete @admin.AdminId" @onclick="() => OpenDelete(admin)">
+                                                    <i class="bi bi-trash3" aria-hidden="true"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        }
+    </main>
+
+    <footer class="platform-footer">© 2026 OTMS <span>•</span> Organ Transplant Management System</footer>
+
+    @if (_modal == "token")
+    {
+        <div class="platform-modal-backdrop">
+            <div class="platform-modal" role="dialog" aria-modal="true" aria-labelledby="tokenModalTitle">
+                <div class="platform-modal-head">
+                    <div class="platform-modal-icon"><i class="bi bi-shield-lock" aria-hidden="true"></i></div>
+                    <div class="platform-modal-title">
+                        <h3 id="tokenModalTitle">Platform token</h3>
+                        <p>Enter the token set in appsettings.json to open the platform page.</p>
+                    </div>
+                    <button type="button" class="platform-modal-close" @onclick="CloseModal" aria-label="Close"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                </div>
+
+                <form class="platform-form" @onsubmit="UnlockAsync" @onsubmit:preventDefault="true">
+                    <div class="platform-field">
+                        <label for="platformToken">Token</label>
+                        <div class="platform-input">
+                            <i class="bi bi-key" aria-hidden="true"></i>
+                            <input id="platformToken" type="password" placeholder="Enter platform token"
+                                   autocomplete="off" autofocus @bind="_token" @bind:event="oninput" />
+                            <button type="button" class="platform-eye" data-toggle-password="#platformToken" aria-label="Show token" aria-pressed="false" title="Show token">
+                                <i class="bi bi-eye" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_tokenError))
+                    {
+                        <div class="platform-alert" role="alert">
+                            <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+                            <span>@_tokenError</span>
+                        </div>
+                    }
+
+                    <div class="platform-modal-actions">
+                        <a class="platform-btn ghost" href="/login">Back to staff sign in</a>
+                        <button type="submit" class="platform-btn primary" disabled="@_unlocking">
+                            <i class="bi @(_unlocking ? "bi-arrow-repeat" : "bi-unlock")" aria-hidden="true"></i>
+                            @(_unlocking ? "Checking..." : "Unlock platform")
+                        </button>
+                    </div>
+
+                    <div class="platform-hint">
+                        <i class="bi bi-info-circle" aria-hidden="true"></i>
+                        <span>The token is read from appsettings.json (PlatformToken).</span>
+                    </div>
+                </form>
+            </div>
+        </div>
+    }
+
+    @if (_modal == "edit")
+    {
+        <div class="platform-modal-backdrop">
+            <div class="platform-modal" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+                <div class="platform-modal-head">
+                    <div class="platform-modal-icon"><i class="bi @(string.IsNullOrEmpty(_editOriginalId) ? "bi-person-plus" : "bi-pencil-square")" aria-hidden="true"></i></div>
+                    <div class="platform-modal-title">
+                        <h3 id="editModalTitle">@(string.IsNullOrEmpty(_editOriginalId) ? "Add platform admin" : "Edit platform admin")</h3>
+                        <p>
+                            @(string.IsNullOrEmpty(_editOriginalId)
+                                ? "Create an admin ID and password with full access to all OTMS modules."
+                                : "Change the admin ID or set a new password. Leave the password empty to keep the current one.")
+                        </p>
+                    </div>
+                    <button type="button" class="platform-modal-close" @onclick="CloseModal" aria-label="Close"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                </div>
+
+                <form class="platform-form" @onsubmit="SaveEditAsync" @onsubmit:preventDefault="true">
+                    <div class="platform-field">
+                        <label for="platformEditId">Admin ID</label>
+                        <div class="platform-input">
+                            <i class="bi bi-person" aria-hidden="true"></i>
+                            <input id="platformEditId" type="text" placeholder="Admin ID (3 to 30 characters)"
+                                   autocomplete="off" @bind="_editId" @bind:event="oninput" />
+                        </div>
+                    </div>
+
+                    <div class="platform-field">
+                        <label for="platformEditPassword">@(string.IsNullOrEmpty(_editOriginalId) ? "Password" : "New password (optional)")</label>
+                        <div class="platform-input">
+                            <i class="bi bi-key" aria-hidden="true"></i>
+                            <input id="platformEditPassword" type="password"
+                                   placeholder="@(string.IsNullOrEmpty(_editOriginalId) ? "At least 6 characters" : "Leave empty to keep the current password")"
+                                   autocomplete="new-password" @bind="_editPassword" @bind:event="oninput" />
+                            <button type="button" class="platform-eye" data-toggle-password="#platformEditPassword" aria-label="Show password" aria-pressed="false" title="Show password">
+                                <i class="bi bi-eye" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="platform-field">
+                        <label for="platformEditConfirm">Confirm password</label>
+                        <div class="platform-input">
+                            <i class="bi bi-key" aria-hidden="true"></i>
+                            <input id="platformEditConfirm" type="password" placeholder="Re-enter password"
+                                   autocomplete="new-password" @bind="_editConfirm" @bind:event="oninput" />
+                            <button type="button" class="platform-eye" data-toggle-password="#platformEditConfirm" aria-label="Show password" aria-pressed="false" title="Show password">
+                                <i class="bi bi-eye" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_modalError))
+                    {
+                        <div class="platform-alert" role="alert">
+                            <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+                            <span>@_modalError</span>
+                        </div>
+                    }
+
+                    <div class="platform-modal-actions">
+                        <button type="button" class="platform-btn ghost" @onclick="CloseModal">Cancel</button>
+                        <button type="submit" class="platform-btn primary" disabled="@_saving">
+                            <i class="bi bi-check2-circle" aria-hidden="true"></i>
+                            @(_saving ? "Saving..." : (string.IsNullOrEmpty(_editOriginalId) ? "Create admin" : "Save changes"))
+                        </button>
+                    </div>
+
+                    <div class="platform-hint">
+                        <i class="bi bi-info-circle" aria-hidden="true"></i>
+                        <span>This account gets full access to all OTMS modules. The password is saved as a secure hash.</span>
+                    </div>
+                </form>
+            </div>
+        </div>
+    }
+
+    @if (_modal == "delete")
+    {
+        <div class="platform-modal-backdrop">
+            <div class="platform-modal small" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle">
+                <div class="platform-modal-head">
+                    <div class="platform-modal-icon danger"><i class="bi bi-trash3" aria-hidden="true"></i></div>
+                    <div class="platform-modal-title">
+                        <h3 id="deleteModalTitle">Delete platform admin?</h3>
+                        <p>This action cannot be undone.</p>
+                    </div>
+                    <button type="button" class="platform-modal-close" @onclick="CloseModal" aria-label="Close"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                </div>
+
+                <div class="platform-confirm-box">
+                    <i class="bi bi-person-x" aria-hidden="true"></i>
+                    <div>
+                        <strong>@_deleteId</strong>
+                        <span>@_deleteNote</span>
+                    </div>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_modalError))
+                {
+                    <div class="platform-alert mb-3" role="alert">
+                        <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+                        <span>@_modalError</span>
+                    </div>
+                }
+
+                <div class="platform-modal-actions">
+                    <button type="button" class="platform-btn ghost" @onclick="CloseModal">Cancel</button>
+                    <button type="button" class="platform-btn danger" disabled="@_saving" @onclick="ConfirmDeleteAsync">
+                        <i class="bi bi-trash3" aria-hidden="true"></i>
+                        @(_saving ? "Deleting..." : "Delete admin")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (_modal == "signin")
+    {
+        <div class="platform-modal-backdrop">
+            <div class="platform-modal small" role="dialog" aria-modal="true" aria-labelledby="signInModalTitle">
+                <div class="platform-modal-head">
+                    <div class="platform-modal-icon"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i></div>
+                    <div class="platform-modal-title">
+                        <h3 id="signInModalTitle">Sign in as @_signInId</h3>
+                        <p>Enter the password to open OTMS with full access.</p>
+                    </div>
+                    <button type="button" class="platform-modal-close" @onclick="CloseModal" aria-label="Close"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                </div>
+
+                <form class="platform-form" method="post" action="/auth/platform-login" data-enhance="false">
+                    <input type="hidden" name="username" value="@_signInId" />
+                    <input type="hidden" name="returnUrl" value="/" />
+                    <div class="platform-field">
+                        <label for="platformSignInPassword">Password</label>
+                        <div class="platform-input">
+                            <i class="bi bi-lock" aria-hidden="true"></i>
+                            <input id="platformSignInPassword" name="password" type="password" placeholder="Enter password"
+                                   autocomplete="current-password" required />
+                            <button type="button" class="platform-eye" data-toggle-password="#platformSignInPassword" aria-label="Show password" aria-pressed="false" title="Show password">
+                                <i class="bi bi-eye" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="platform-modal-actions">
+                        <button type="button" class="platform-btn ghost" @onclick="CloseModal">Cancel</button>
+                        <button type="submit" class="platform-btn primary">
+                            <i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Sign in
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+
+    private readonly List<PlatformAdminRow> _admins = new();
+    private PlatformAdminInfo _primary = new("Admins", false);
+    private bool _unlocked;
+    private bool _loading;
+    private bool _saving;
+    private bool _unlocking;
+    private string _modal = "";
+    private string _search = "";
+    private string _token = "";
+    private string _tokenError = "";
+    private string _modalError = "";
+    private string _editOriginalId = "";
+    private string _editId = "";
+    private string _editPassword = "";
+    private string _editConfirm = "";
+    private string _deleteId = "";
+    private string _deleteNote = "";
+    private string _signInId = "";
+
+    private List<PlatformAdminRow> FilteredAdmins
+    {
+        get
+        {
+            var term = (_search ?? string.Empty).Trim();
+            if (term.Length == 0) return _admins;
+            return _admins.Where(a => a.AdminId.Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        _modal = "token";
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && Error == "1")
+        {
+            Toasts.ShowError("Invalid platform admin ID or password.");
+        }
+    }
+
+    private static string Initial(string id)
+        => string.IsNullOrWhiteSpace(id) ? "A" : id.Trim()[..1].ToUpperInvariant();
+
+    private async Task UnlockAsync()
+    {
+        var configured = (Config["PlatformToken"] ?? "").Trim();
+        if (configured.Length == 0)
+        {
+            _tokenError = "No platform token is set in appsettings.json. Add PlatformToken and restart the app.";
+            return;
+        }
+
+        var entered = (_token ?? "").Trim();
+        if (entered.Length == 0)
+        {
+            _tokenError = "Enter the platform token.";
+            return;
+        }
+
+        if (!string.Equals(entered, configured, StringComparison.Ordinal))
+        {
+            _tokenError = "The token is incorrect. Check PlatformToken in appsettings.json.";
+            _token = "";
+            return;
+        }
+
+        _tokenError = "";
+        _token = "";
+        _unlocking = true;
+        _loading = true;
+        _unlocked = true;
+        _modal = "";
+        try
+        {
+            await LoadAdminsAsync();
+        }
+        finally
+        {
+            _loading = false;
+            _unlocking = false;
+        }
+    }
+
+    private async Task LoadAdminsAsync()
+    {
+        try
+        {
+            _primary = await Auth.GetPlatformAdminAsync();
+            var rows = await Auth.GetPlatformAdminsAsync();
+            _admins.Clear();
+            _admins.AddRange(rows);
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not read platform admins: " + ex.Message);
+        }
+    }
+
+    private void OpenTokenModal()
+    {
+        _tokenError = "";
+        _token = "";
+        _modalError = "";
+        _modal = "token";
+    }
+
+    private void OpenAdd()
+    {
+        _editOriginalId = "";
+        _editId = "";
+        _editPassword = "";
+        _editConfirm = "";
+        _modalError = "";
+        _modal = "edit";
+    }
+
+    private void OpenEdit(PlatformAdminRow admin)
+    {
+        _editOriginalId = admin.AdminId;
+        _editId = admin.AdminId;
+        _editPassword = "";
+        _editConfirm = "";
+        _modalError = "";
+        _modal = "edit";
+    }
+
+    private void OpenDelete(PlatformAdminRow admin)
+    {
+        _deleteId = admin.AdminId;
+        _deleteNote = admin.IsPrimary
+            ? "This removes the account and clears the platform credential from Sft_Settings."
+            : "This removes the account from Sft_Settings and revokes full access.";
+        _modalError = "";
+        _modal = "delete";
+    }
+
+    private void OpenSignIn(PlatformAdminRow admin)
+    {
+        _signInId = admin.AdminId;
+        _modalError = "";
+        _modal = "signin";
+    }
+
+    private void CloseModal()
+    {
+        _tokenError = "";
+        _modalError = "";
+        _modal = "";
+    }
+
+    private async Task SaveEditAsync()
+    {
+        var originalId = (_editOriginalId ?? "").Trim();
+        var adminId = (_editId ?? "").Trim();
+        var password = _editPassword ?? "";
+        var confirm = _editConfirm ?? "";
+        _modalError = "";
+
+        if (string.IsNullOrEmpty(originalId))
+        {
+            if (password.Length < 6)
+            {
+                _modalError = "Password must be at least 6 characters.";
+                return;
+            }
+            if (!string.Equals(password, confirm, StringComparison.Ordinal))
+            {
+                _modalError = "The password and confirmation do not match.";
+                return;
+            }
+        }
+        else
+        {
+            if (password.Length == 0 && confirm.Length > 0)
+            {
+                _modalError = "Enter the new password or clear both password fields.";
+                return;
+            }
+            if (password.Length > 0)
+            {
+                if (password.Length < 6)
+                {
+                    _modalError = "Password must be at least 6 characters.";
+                    return;
+                }
+                if (!string.Equals(password, confirm, StringComparison.Ordinal))
+                {
+                    _modalError = "The password and confirmation do not match.";
+                    return;
+                }
+            }
+        }
+
+        try
+        {
+            _saving = true;
+            var (ok, message) = string.IsNullOrEmpty(originalId)
+                ? await Auth.CreatePlatformAdminAsync(adminId, password)
+                : await Auth.UpdatePlatformAdminAsync(originalId, adminId, password.Length > 0 ? password : null);
+
+            if (!ok)
+            {
+                _modalError = message;
+                return;
+            }
+
+            _editPassword = "";
+            _editConfirm = "";
+            _modal = "";
+            await LoadAdminsAsync();
+            Toasts.ShowSuccess(message);
+        }
+        catch (Exception ex)
+        {
+            _modalError = "Could not save platform admin: " + ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        _modalError = "";
+        try
+        {
+            _saving = true;
+            var (ok, message) = await Auth.DeletePlatformAdminAsync(_deleteId);
+            if (!ok)
+            {
+                _modalError = message;
+                return;
+            }
+
+            _modal = "";
+            await LoadAdminsAsync();
+            Toasts.ShowSuccess(message);
+        }
+        catch (Exception ex)
+        {
+            _modalError = "Could not delete platform admin: " + ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

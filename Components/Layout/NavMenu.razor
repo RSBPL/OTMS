@@ -70,6 +70,8 @@
 </nav>
 
 @code {
+    [Parameter] public bool SidebarCollapsed { get; set; }
+
     private List<MenuNode> _menus = new();
     private readonly HashSet<string> _expanded = new(StringComparer.OrdinalIgnoreCase);
     private bool _loading = true;
@@ -99,22 +101,47 @@
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
     {
         _path = NormalizePath(e.Location);
+        _expanded.Clear();
         _ = InvokeAsync(StateHasChanged);
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (SidebarCollapsed)
+            _expanded.Clear();
     }
 
     private async Task LoadMenuAsync()
     {
         var state = await AuthProvider.GetAuthenticationStateAsync();
         var role = state.User.FindFirst("Role")?.Value ?? string.Empty;
-        _menus = await MenuService.GetMenuAsync(role);
+        var unit = state.User.FindFirst("Unit")?.Value ?? string.Empty;
+        _menus = await MenuService.GetMenuAsync(role, unit);
         _loading = false;
     }
 
     private void ToggleGroup(string code)
     {
-        // All groups start collapsed; a click opens or closes the group.
-        if (!_expanded.Add(code))
+        // Only one main menu stays open at a time.
+        if (_expanded.Contains(code))
+        {
             _expanded.Remove(code);
+            return;
+        }
+
+        _expanded.Clear();
+        _expanded.Add(code);
+    }
+
+    private void ToggleAllGroups()
+    {
+        if (_expanded.Count > 0)
+            _expanded.Clear();
+        else
+        {
+            foreach (var root in _menus.Where(m => m.HasChildren))
+                _expanded.Add(root.Code);
+        }
     }
 
     private bool IsGroupActive(MenuNode root) => root.Children.Any(c => IsRouteActive(c.Route));

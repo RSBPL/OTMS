@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @rendermode InteractiveServer
 @inject OtmsRepository Repo
+@inject UnitAccessService Units
 
 <PageTitle>Admission - OTMS</PageTitle>
 
@@ -11,6 +12,8 @@
         <a class="btn btn-outline-primary" href="/operation/ot-verification">OT verification</a>
     </Actions>
 </PageHeader>
+
+<UnitFilter OnChanged="OnUnitChangedAsync" />
 
 <div class="card">
     <div class="table-toolbar">
@@ -69,7 +72,19 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _items = await Repo.ListRegistrationCasesAsync();
+        await Units.EnsureLoadedAsync();
+        await LoadAsync();
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        _page = 1;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _items = await Repo.ListRegistrationCasesAsync("", Units.SelectedUnit);
     }
 }
 

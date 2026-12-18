@@ -3,6 +3,7 @@
 @rendermode InteractiveServer
 @inject OtmsRepository Repo
 @inject ToastService Toasts
+@inject UnitAccessService Units
 
 <PageTitle>Define Login Roles - OTMS</PageTitle>
 
@@ -22,9 +23,19 @@
                     <label class="form-label">Code</label>
                     <input class="form-control" value="@(_code > 0 ? _code.ToString() : "(auto)")" disabled />
                 </div>
-                <div class="col-md-5">
+                <div class="col-md-4">
                     <label class="form-label">Role description <span class="req-star">*</span></label>
                     <input class="form-control" @bind="_description" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Unit <span class="req-star">*</span></label>
+                    <select class="form-select" @bind="_unitCode">
+                        <option value="">Select unit</option>
+                        @foreach (var u in _units)
+                        {
+                            <option value="@u.S("U_Code")">@u.S("U_Name") (@u.S("U_Code"))</option>
+                        }
+                    </select>
                 </div>
             </div>
             <div class="mt-3 d-flex gap-2 justify-content-end">
@@ -38,12 +49,11 @@
 <div class="card">
     <div class="table-toolbar">
         <input class="form-control" placeholder="Search code or role..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
-        <TablePager Total="FilteredRoles.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
     </div>
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
             <thead>
-                <tr><th>Code</th><th>Role description</th><th class="text-end">Actions</th></tr>
+                <tr><th>Code</th><th>Role description</th><th>Unit</th><th class="text-end">Actions</th></tr>
             </thead>
             <tbody>
                 @foreach (var r in PagedRoles)
@@ -51,6 +61,7 @@
                     <tr>
                         <td><span class="chip">@r.Code</span></td>
                         <td class="fw-semibold">@r.RoleDescription</td>
+                        <td>@UnitLabel(r.UnitCode)</td>
                         <td class="action-cell text-end">
                             <button type="button" class="btn btn-icon btn-icon-edit" data-bs-toggle="tooltip" data-bs-title="Edit" title="Edit" aria-label="Edit" @onclick="() => StartEdit(r)"><i class="bi bi-pencil" aria-hidden="true"></i></button>
                             <button type="button" class="btn btn-icon btn-icon-delete" data-bs-toggle="tooltip" data-bs-title="Delete" title="Delete" aria-label="Delete" @onclick="() => AskDelete(r)"><i class="bi bi-trash" aria-hidden="true"></i></button>
@@ -59,10 +70,13 @@
                 }
                 @if (FilteredRoles.Count == 0)
                 {
-                    <tr><td colspan="3" class="text-center text-muted py-4">No roles found.</td></tr>
+                    <tr><td colspan="4" class="text-center text-muted py-4">No roles found.</td></tr>
                 }
             </tbody>
         </table>
+    </div>
+    <div class="p-3 border-top">
+        <TablePager Total="FilteredRoles.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
     </div>
 </div>
 
@@ -70,13 +84,29 @@
 
 @code {
     private List<RoleRecord> _roles = new();
+    private List<Row> _units = new();
     private string _search = "";
     private int _page = 1;
     private const int PageSize = 7;
+    private bool MatchesSelectedUnit(string? unitCode)
+    {
+        var code = (unitCode ?? string.Empty).Trim();
+        if (code.Length == 0 || code == "0") return true;
+        if (string.IsNullOrWhiteSpace(Units.SelectedUnit)) return true;
+        return string.Equals(code, Units.SelectedUnit, StringComparison.OrdinalIgnoreCase);
+    }
+    private string UnitLabel(string? unitCode)
+    {
+        var code = (unitCode ?? string.Empty).Trim();
+        if (code.Length == 0 || code == "0") return "All units";
+        var unit = _units.FirstOrDefault(u => string.Equals(u.S("U_Code"), code, StringComparison.OrdinalIgnoreCase));
+        return unit == null ? code : $"{unit.S("U_Name")} ({code})";
+    }
     private List<RoleRecord> FilteredRoles => _roles.Where(r =>
-        string.IsNullOrWhiteSpace(_search)
+        (string.IsNullOrWhiteSpace(_search)
         || r.Code.ToString().Contains(_search, StringComparison.OrdinalIgnoreCase)
-        || (r.RoleDescription ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)).ToList();
+        || (r.RoleDescription ?? "").Contains(_search, StringComparison.OrdinalIgnoreCase)
+        || UnitLabel(r.UnitCode).Contains(_search, StringComparison.OrdinalIgnoreCase))).ToList();
     private List<RoleRecord> PagedRoles => FilteredRoles.Skip((_page - 1) * PageSize).Take(PageSize).ToList();
     private void ResetPage() => _page = 1;
     private bool _showForm;
@@ -84,17 +114,28 @@
     private bool _saving;
     private long _code;
     private string _description = "";
+    private string _unitCode = "";
     private bool _confirmDelete;
     private long _deleteCode;
     private string _deleteName = "";
 
-    protected override async Task OnInitializedAsync() => _roles = await Repo.ListRolesAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        await Units.EnsureLoadedAsync();
+        _roles = await Repo.ListRolesAsync();
+        _units = (await Repo.ListUnitsAsyncRows())
+            .Where(u => Units.IsUnitAllowed(u.S("U_Code")))
+            .ToList();
+    }
+
+    private void OnUnitChanged(string _) => _page = 1;
 
     private async Task StartAdd()
     {
         _showForm = true;
         _isNew = true;
         _description = "";
+        _unitCode = Units.IsUnitAllowed(Units.SelectedUnit) ? Units.SelectedUnit : "";
         try
         {
             _code = await Repo.GetNextRoleCodeAsync();
@@ -111,6 +152,10 @@
         _isNew = false;
         _code = r.Code;
         _description = r.RoleDescription ?? "";
+        var code = (r.UnitCode ?? string.Empty).Trim();
+        _unitCode = code.Length == 0 || code == "0"
+            ? (Units.IsUnitAllowed(Units.SelectedUnit) ? Units.SelectedUnit : (_units.FirstOrDefault()?.S("U_Code") ?? ""))
+            : code;
     }
 
     private async Task SaveAsync()
@@ -120,10 +165,15 @@
             Toasts.ShowError("Role description is required.");
             return;
         }
+        if (string.IsNullOrWhiteSpace(_unitCode) || !Units.IsUnitAllowed(_unitCode))
+        {
+            Toasts.ShowError("Please select an authorised unit.");
+            return;
+        }
         try
         {
             _saving = true;
-            await Repo.SaveRoleAsync(_code, _description.Trim(), _isNew);
+            await Repo.SaveRoleAsync(_code, _description.Trim(), _isNew, _unitCode);
             Toasts.ShowSuccess(_isNew ? "Role created." : "Role updated.");
             _showForm = false;
             _roles = await Repo.ListRolesAsync();

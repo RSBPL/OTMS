@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @rendermode InteractiveServer
 @inject OtmsRepository Repo
+@inject UnitAccessService Units
 
 <PageTitle>Lab Testing - OTMS</PageTitle>
 
@@ -10,6 +11,8 @@
         <a class="btn btn-outline-primary" href="/operation/blood-verification">Blood verification</a>
     </Actions>
 </PageHeader>
+
+<UnitFilter OnChanged="OnUnitChangedAsync" />
 
 <div class="card mb-3">
     <div class="card-header d-flex justify-content-between align-items-center gap-2">
@@ -101,8 +104,21 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _lab = await Repo.ListLabTestingAsync();
-        var pre = await Repo.ListPreRegistrationsAsync();
+        await Units.EnsureLoadedAsync();
+        await LoadAsync();
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        _labPage = _pendingPage = 1;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var unit = Units.SelectedUnit;
+        _lab = await Repo.ListLabTestingAsync("", unit);
+        var pre = await Repo.ListPreRegistrationsAsync("", "", unit);
         _pending = pre.Where(p => p.S("Status") == "Pending").Take(25).ToList();
     }
 }

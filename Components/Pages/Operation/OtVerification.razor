@@ -7,10 +7,13 @@
 @inject AuthenticationStateProvider AuthProvider
 @inject IHttpContextAccessor HttpContextAccessor
 @inject ToastService Toasts
+@inject UnitAccessService Units
 
 <PageTitle>OT Verification - OTMS</PageTitle>
 
-<PageHeader Title="OT Verification" Subtitle="Select a UHID and transplant, verify the recipient and donor on the OT device, then print." />
+<PageHeader Title="OT Verification" />
+
+<UnitFilter OnChanged="OnUnitChangedAsync" />
 
 <div class="card mb-1" style="overflow:visible;">
     <div class="card-body">
@@ -272,6 +275,13 @@ else if (!_loading)
     {
         var state = await AuthProvider.GetAuthenticationStateAsync();
         _user = state.User.Identity?.Name ?? "system";
+        await Units.EnsureLoadedAsync();
+        await LoadCaseOptionsAsync();
+    }
+
+    private async Task OnUnitChangedAsync()
+    {
+        await ClearAsync();
         await LoadCaseOptionsAsync();
     }
 
@@ -280,7 +290,7 @@ else if (!_loading)
         _loadingOptions = true;
         try
         {
-            _caseOptions = await Repo.ListOpenCasesAsync();
+            _caseOptions = await Repo.ListOpenCasesAsync(5000, Units.SelectedUnit);
         }
         catch (Exception ex)
         {
