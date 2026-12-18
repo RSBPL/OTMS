@@ -933,6 +933,71 @@ WHERE verify_type=15 AND terminal_sn IN @serials",
 		await http.PostAsync(url, content);
 	}
 
+	public async Task<string> DeleteRegistrationCaseAsync(string caseId, string password)
+	{
+		// Matches old NewDonorRecipient.aspx.cs DeleteCase: DEL_PASS check, EazyWDMS permanent delete, sp_DeleteCase.
+		caseId = (caseId ?? string.Empty).Trim();
+		if (string.IsNullOrWhiteSpace(caseId)) return "Search CaseId to delete";
+		try
+		{
+			var dbPass = Convert.ToString(await _db.ScalarAsync(
+				"SELECT TOP 1 ParamValue FROM Sft_Settings WHERE ParameterInfo='DEL_PASS' AND Status='Y'")) ?? string.Empty;
+			if (!string.Equals(dbPass.Trim(), (password ?? string.Empty).Trim(), StringComparison.Ordinal))
+				return "INVALID PASSWORD ";
+
+			var rows = await _db.QueryRowsAsync("SELECT fingerid FROM tblFingerId WHERE CaseId=@caseId", new { caseId });
+			foreach (var row in rows)
+			{
+				var fingerId = row.S("fingerid");
+				if (string.IsNullOrWhiteSpace(fingerId)) continue;
+				var deleted = await CallPermDelEmployeeApiAsync(fingerId);
+				if (!deleted.ok)
+					return "ERROR : " + deleted.message;
+			}
+
+			return Convert.ToString(await _db.ScalarAsync("sp_DeleteCase",
+				new { CASEID = caseId, ADMSDBNAME = (string?)null }, CommandType.StoredProcedure)) ?? string.Empty;
+		}
+		catch (Exception ex)
+		{
+			return "ERROR : " + ex.Message;
+		}
+	}
+
+	private async Task<(bool ok, string message)> CallPermDelEmployeeApiAsync(string fingerId)
+	{
+		var admsCs = AdmsConnectionString();
+		if (string.IsNullOrWhiteSpace(admsCs)) return (true, string.Empty);
+		try
+		{
+			string personId;
+			await using (var adms = new SqlConnection(admsCs))
+			{
+				await adms.OpenAsync();
+				var obj = await adms.ExecuteScalarAsync(new CommandDefinition(
+					"SELECT id FROM personnel_employee WHERE emp_code=@code", new { code = fingerId.Trim() }));
+				personId = Convert.ToString(obj ?? string.Empty) ?? string.Empty;
+			}
+			if (string.IsNullOrWhiteSpace(personId)) return (true, string.Empty);
+
+			var url = (_config["EazyWdms:Url"] ?? "http://127.0.0.1:8000/").TrimEnd('/') + "/personnel/api/employees/" + personId + "/";
+			var user = _config["EazyWdms:User"] ?? "admin";
+			var pass = _config["EazyWdms:Password"] ?? "Admin@123";
+			using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
+			var auth = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(user + ":" + pass));
+			http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", auth);
+			using var response = await http.DeleteAsync(url);
+			var content = await response.Content.ReadAsStringAsync();
+			if (response.StatusCode == System.Net.HttpStatusCode.OK) return (true, content);
+			if (content.Contains("object does not exist", StringComparison.OrdinalIgnoreCase)) return (true, content);
+			return (false, content);
+		}
+		catch (Exception ex)
+		{
+			return (false, ex.Message);
+		}
+	}
+
 	public async Task<int> CountRecipientsInRefAsync(string uhidNo)
 	{
 		var obj = await _db.ScalarAsync("SELECT COUNT(Type) FROM tblPreRegistration WHERE RefNo IN (SELECT RefNo FROM tblPreRegistration WHERE UhidNo=@uhidNo) AND Type='Recipient'", new { uhidNo = (uhidNo ?? "").Trim() });

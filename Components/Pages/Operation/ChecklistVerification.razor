@@ -25,12 +25,15 @@
 
 <PageHeader Title="Check List Verification" />
 
-<UnitFilter OnChanged="OnUnitChangedAsync" Class="no-print" />
-
+@* <UnitFilter OnChanged="OnUnitChangedAsync" Class="no-print" />
+ *@
 <div class="card mb-1 no-print" style="overflow:visible;">
     <div class="card-body">
         <div class="row g-3 align-items-end">
-            <div class="col-lg-5">
+            <div class="col-md-4 col-lg-3">
+                <UnitFilter OnChanged="OnUnitChangedAsync" Bare="true" />
+            </div>
+            <div class="col-lg-3">
                 <label class="form-label" for="chkCase">UHID</label>
                 <select id="chkCase" class="form-select" @bind="_caseId" @bind:after="OnCaseSelectedAsync"
                         disabled="@(_loadingOptions || _loading)">
@@ -61,7 +64,7 @@
                 </select>
             </div>
 
-            <div class="col-lg-4 d-flex gap-2">
+            <div class="col-lg-3 d-flex gap-2">
                 <button type="button" class="btn btn-primary" @onclick="LoadCaseAsync" disabled="@_loading">
                     Search
                 </button>

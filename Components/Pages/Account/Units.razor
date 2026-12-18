@@ -3,11 +3,16 @@
 @rendermode InteractiveServer
 @inject OtmsRepository Repo
 @inject ToastService Toasts
+@inject IJSRuntime JS
 
 <PageTitle>Unit Master - OTMS</PageTitle>
 
 <PageHeader Title="Unit Master">
     <Actions>
+        <button class="btn btn-outline-success" @onclick="ExportExcelAsync" disabled="@_exporting">
+            <i class="bi bi-file-earmark-excel me-1" aria-hidden="true"></i>
+            @(_exporting ? "Exporting..." : "Export Excel")
+        </button>
         <button class="btn btn-accent" @onclick="StartAdd">+ Add unit</button>
     </Actions>
 </PageHeader>
@@ -114,7 +119,7 @@
     </div>
 }
 
-<div class="card">
+<div class="card units-grid-card">
     <div class="table-toolbar">
         <input class="form-control" placeholder="Search code, name, phone or email..." @bind="_search" @bind:event="oninput" @bind:after="ResetPage" />
     </div>
@@ -202,6 +207,7 @@
     private string SampleFaceId => BuildSampleFaceId(_faceIdPrefix, _faceIdFormat);
     private string SampleUhid => BuildSampleFaceId(_uhidPrefix, _faceIdFormat);
     private bool _confirmDelete;
+    private bool _exporting;
     private string _deleteCode = "";
     private string _deleteName = "";
 
@@ -395,6 +401,97 @@
         {
             Toasts.ShowError("Could not delete unit: " + ex.Message);
         }
+    }
+
+    private async Task ExportExcelAsync()
+    {
+        var rows = FilteredUnits;
+        if (rows.Count == 0)
+        {
+            Toasts.ShowError("There are no units to export.");
+            return;
+        }
+        try
+        {
+            _exporting = true;
+            var bytes = BuildUnitsWorkbook(rows);
+            await JS.InvokeVoidAsync(
+                "otmsDownloadFile",
+                $"Units_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                Convert.ToBase64String(bytes));
+            Toasts.ShowSuccess($"Exported {rows.Count} unit{(rows.Count == 1 ? "" : "s")} to Excel.");
+        }
+        catch (Exception ex)
+        {
+            Toasts.ShowError("Could not export units: " + ex.Message);
+        }
+        finally
+        {
+            _exporting = false;
+        }
+    }
+
+    private static byte[] BuildUnitsWorkbook(List<UnitRecord> rows)
+    {
+        var headers = new[] { "Code", "Name", "Address", "Phone", "Email", "Face ID Prefix", "Face ID Format", "UHID Prefix" };
+        var widths = new[] { 12, 26, 34, 16, 28, 14, 14, 12 };
+        var sheet = new System.Text.StringBuilder();
+        sheet.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
+        sheet.Append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><cols>");
+        for (var i = 0; i < widths.Length; i++)
+            sheet.Append($"<col min=\"{i + 1}\" max=\"{i + 1}\" width=\"{widths[i]}\" customWidth=\"1\"/>");
+        sheet.Append("</cols><sheetData>");
+        sheet.Append("<row r=\"1\">");
+        for (var c = 0; c < headers.Length; c++)
+            sheet.Append($"<c r=\"{ColName(c)}1\" t=\"inlineStr\" s=\"1\"><is><t>{XmlEscape(headers[c])}</t></is></c>");
+        sheet.Append("</row>");
+        for (var r = 0; r < rows.Count; r++)
+        {
+            var u = rows[r];
+            var values = new[]
+            {
+                u.U_Code ?? "", u.U_Name ?? "", u.U_Add ?? "", u.U_Phone ?? "", u.U_Email ?? "",
+                u.U_FaceIdprifix ?? "", SampleFaceIdFor(u), u.U_UhidPrefix ?? ""
+            };
+            var rowNo = r + 2;
+            sheet.Append($"<row r=\"{rowNo}\">");
+            for (var c = 0; c < values.Length; c++)
+            {
+                var value = values[c] == "—" ? "" : values[c];
+                sheet.Append($"<c r=\"{ColName(c)}{rowNo}\" t=\"inlineStr\"><is><t xml:space=\"preserve\">{XmlEscape(value)}</t></is></c>");
+            }
+            sheet.Append("</row>");
+        }
+        sheet.Append("</sheetData></worksheet>");
+
+        using var ms = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, true))
+        {
+            AddZipEntry(zip, "[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/><Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/><Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/></Types>");
+            AddZipEntry(zip, "_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>");
+            AddZipEntry(zip, "xl/workbook.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"Units\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>");
+            AddZipEntry(zip, "xl/_rels/workbook.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/><Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>");
+            AddZipEntry(zip, "xl/styles.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills><borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/><xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/></cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>");
+            AddZipEntry(zip, "xl/worksheets/sheet1.xml", sheet.ToString());
+        }
+        return ms.ToArray();
+    }
+
+    private static void AddZipEntry(System.IO.Compression.ZipArchive zip, string name, string content)
+    {
+        var entry = zip.CreateEntry(name);
+        using var writer = new StreamWriter(entry.Open(), new System.Text.UTF8Encoding(false));
+        writer.Write(content);
+    }
+
+    private static string ColName(int index) => ((char)('A' + index)).ToString();
+
+    private static string XmlEscape(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        var cleaned = new string(value.Where(ch => ch == '\t' || ch == '\n' || ch == '\r' || ch >= ' ').ToArray());
+        return System.Security.SecurityElement.Escape(cleaned) ?? "";
     }
 }
 

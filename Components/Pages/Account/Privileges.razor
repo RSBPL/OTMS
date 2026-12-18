@@ -8,15 +8,27 @@
 <PageTitle>Privilege Master - OTMS</PageTitle>
 
 <div class="priv-page">
-    <PageHeader Title="Privilege Master" Subtitle="Grant menus to a role for a unit code. Changes take effect the next time the user signs in." />
+    <PageHeader Title="Privilege Master" >
+         
+    </PageHeader>
 
-    <UnitFilter OnChanged="OnUnitChanged" />
+    <section class="priv-search-card">
+        <div class="priv-search-heading">
+            <span class="priv-search-icon"><i class="bi bi-shield-lock" aria-hidden="true"></i></span>
+            <div>
+                <h2>Menu access</h2>
+                <p>Choose a unit and role, then turn each menu on or off.</p>
+            </div>
+        </div>
 
-    <div class="priv-toolbar">
-        <div class="priv-toolbar-main">
-            <div class="priv-field priv-field-role">
-                <label class="priv-label" for="privRole">Role</label>
-                <select id="privRole" class="form-select" value="@_selectedRole" @onchange="OnRoleChanged">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-4 col-lg-3">
+                <UnitFilter OnChanged="OnUnitChanged" Bare="true" />
+            </div>
+
+            <div class="col-md-4 col-lg-3">
+                <label class="form-label priv-label" for="privRole">Role</label>
+                <select id="privRole" class="form-select priv-input" value="@_selectedRole" @onchange="OnRoleChanged">
                     @foreach (var r in UnitRoles)
                     {
                         <option value="@r.RoleDescription">@r.RoleDescription</option>
@@ -24,71 +36,31 @@
                 </select>
             </div>
 
-            <div class="priv-field priv-field-search">
-                <label class="priv-label" for="privSearch">Search menu</label>
+            <div class="col-md-4 col-lg-3">
+                <label class="form-label priv-label" for="privSearch">Search menu</label>
                 <div class="priv-search-wrap">
                     <i class="bi bi-search" aria-hidden="true"></i>
-                    <input id="privSearch" class="form-control" placeholder="Search code, menu or URL..."
+                    <input id="privSearch" class="form-control priv-input" placeholder="Search code, menu or URL..."
                            @bind="_search" @bind:event="oninput" @bind:after="() => _page = 1" />
                 </div>
             </div>
-        </div>
 
-        <div class="priv-toolbar-actions">
-            <button type="button" class="btn btn-sm priv-btn-allow" @onclick="() => SetAllAsync(true)">
-                <i class="bi bi-check2-circle" aria-hidden="true"></i>
-                Grant all
-            </button>
-            <button type="button" class="btn btn-sm priv-btn-clear" @onclick="() => SetAllAsync(false)">
-                <i class="bi bi-slash-circle" aria-hidden="true"></i>
-                Clear all
-            </button>
+            <div class="col-12 col-lg-auto ms-lg-auto">
+                <div class="priv-toolbar-actions">
+                    <button type="button" class="btn priv-btn-allow" @onclick="() => SetAllAsync(true)">
+                        <i class="bi bi-check2-circle" aria-hidden="true"></i>
+                        Grant all
+                    </button>
+                    <button type="button" class="btn priv-btn-clear" @onclick="() => SetAllAsync(false)">
+                        <i class="bi bi-slash-circle" aria-hidden="true"></i>
+                        Clear all
+                    </button>
+                </div>
+            </div>
         </div>
-    </div>
+    </section>
 
-@*     <div class="priv-summary">
-        <div class="priv-summary-card">
-            <span class="priv-summary-icon"><i class="bi bi-person-badge" aria-hidden="true"></i></span>
-            <div>
-                <div class="priv-summary-label">Role</div>
-                <div class="priv-summary-value">@(_selectedRole.Length == 0 ? "—" : _selectedRole)</div>
-            </div>
-        </div>
-        <div class="priv-summary-card">
-            <span class="priv-summary-icon"><i class="bi bi-building" aria-hidden="true"></i></span>
-            <div>
-                <div class="priv-summary-label">Unit code</div>
-                <div class="priv-summary-value">@UnitLabel(_unitCode)</div>
-            </div>
-        </div>
-        <div class="priv-summary-card">
-            <span class="priv-summary-icon priv-summary-icon-ok"><i class="bi bi-shield-check" aria-hidden="true"></i></span>
-            <div>
-                <div class="priv-summary-label">Allowed menus</div>
-                <div class="priv-summary-value">@AllowedCount <span class="priv-summary-total">/ @_menus.Count</span></div>
-            </div>
-        </div>
-        <div class="priv-summary-card">
-            <span class="priv-summary-icon priv-summary-icon-muted"><i class="bi bi-sliders" aria-hidden="true"></i></span>
-            <div>
-                <div class="priv-summary-label">Shown</div>
-                <div class="priv-summary-value">@FilteredMenus.Count</div>
-            </div>
-        </div>
-    </div>
- *@
-    <div class="card priv-card">
-        <div class="priv-card-head">
-            <div>
-                <h2>Menu access</h2>
-                <p>Turn a menu on or off for this role and unit code.</p>
-            </div>
-            <div class="priv-legend">
-                <span><i class="priv-dot priv-dot-on" aria-hidden="true"></i>Allowed</span>
-                <span><i class="priv-dot priv-dot-off" aria-hidden="true"></i>Blocked</span>
-            </div>
-        </div>
-
+    <div class="card priv-card mt-2">
         <div class="table-responsive">
             <table class="table align-middle mb-0 priv-table">
                 <thead>
@@ -119,13 +91,14 @@
                                 <div class="priv-menu-cell" style="padding-left:@(depth * 22)px">
                                     @if (depth == 0)
                                     {
-                                        <i class="bi bi-folder2-open priv-menu-icon" aria-hidden="true"></i>
+                                        <span class="priv-menu-icon"><i class="bi bi-folder2-open" aria-hidden="true"></i></span>
+                                        <span class="fw-bold">@m.MenuDescription</span>
                                     }
                                     else
                                     {
-                                        <i class="bi bi-arrow-return-right priv-menu-icon priv-menu-icon-sub" aria-hidden="true"></i>
+                                        <span class="priv-menu-icon priv-menu-icon-sub"><i class="bi bi-arrow-return-right" aria-hidden="true"></i></span>
+                                        <span class="priv-menu-sub">@m.MenuDescription</span>
                                     }
-                                    <span class="@(depth == 0 ? "fw-bold" : "priv-menu-sub")">@m.MenuDescription</span>
                                 </div>
                             </td>
                             <td class="priv-url">@m.URL</td>
@@ -136,8 +109,8 @@
                         <tr>
                             <td colspan="4">
                                 <div class="priv-empty">
-                                    <i class="bi bi-inbox" aria-hidden="true"></i>
-                                    <div>No menus found.</div>
+                                    <span class="priv-empty-icon"><i class="bi bi-inbox" aria-hidden="true"></i></span>
+                                    <strong>No menus found</strong>
                                     <span>Try a different search or unit code.</span>
                                 </div>
                             </td>
@@ -146,10 +119,10 @@
                 </tbody>
             </table>
         </div>
-                    <div class="p-3 border-top">
-                <TablePager Total="FilteredMenus.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
-            </div>
-            <div class="priv-card-foot">
+        <div class="priv-card-pager">
+            <TablePager Total="FilteredMenus.Count" Page="_page" PageSize="PageSize" PageChanged="p => _page = p" />
+        </div>
+        <div class="priv-card-foot">
             Showing @PagedMenus.Count of @FilteredMenus.Count menus.
         </div>
     </div>

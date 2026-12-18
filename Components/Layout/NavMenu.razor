@@ -14,7 +14,7 @@
     else
     {
         <NavLink class="nav-link nav-dashboard" href="/" Match="NavLinkMatch.All">
-            <span class="nav-glyph"><i class="fa fa-th-large" aria-hidden="true"></i></span>
+            <span class="nav-glyph"><i class="bi bi-grid-1x2-fill" aria-hidden="true"></i></span>
             <span class="nav-label">Dashboard</span>
         </NavLink>
 
@@ -37,11 +37,12 @@
                     <button type="button" class="nav-group-toggle"
                             @onclick="() => ToggleGroup(root.Code)"
                             aria-expanded="@(open ? "true" : "false")"
-                            aria-controls="@bodyId">
-                        <span class="nav-group-icon"><i class="fa @GroupIcon(root)" aria-hidden="true"></i></span>
+                            aria-controls="@bodyId"
+                            title="@root.Name">
+                        <span class="nav-group-icon"><i class="bi @GroupIcon(root)" aria-hidden="true"></i></span>
                         <span class="nav-group-name">@root.Name</span>
                         <span class="nav-group-count" title="@root.Children.Count menu items">@root.Children.Count</span>
-                        <span class="nav-group-chevron"><i class="fa fa-chevron-down" aria-hidden="true"></i></span>
+                        <span class="nav-group-chevron"><i class="bi bi-chevron-down" aria-hidden="true"></i></span>
                     </button>
                     <div class="nav-group-body" id="@bodyId">
                         <div class="nav-group-body-inner">
@@ -49,7 +50,7 @@
                                 @foreach (var child in root.Children)
                                 {
                                     <NavLink class="nav-link nav-sub-link" href="@child.Route">
-                                        <span class="nav-dot"></span>
+                                        <span class="nav-sub-icon"><i class="bi @SubIcon(child)" aria-hidden="true"></i></span>
                                         <span class="nav-label">@child.Name</span>
                                     </NavLink>
                                 }
@@ -61,7 +62,7 @@
             else if (!string.IsNullOrWhiteSpace(root.Route))
             {
                 <NavLink class="nav-link nav-single" href="@root.Route">
-                    <span class="nav-dot"></span>
+                    <span class="nav-sub-icon"><i class="bi @GroupIcon(root)" aria-hidden="true"></i></span>
                     <span class="nav-label">@root.Name</span>
                 </NavLink>
             }
@@ -83,6 +84,7 @@
         Nav.LocationChanged += OnLocationChanged;
         AuthProvider.AuthenticationStateChanged += OnAuthChanged;
         await LoadMenuAsync();
+        EnsureActiveGroupExpanded();
     }
 
     private async void OnAuthChanged(Task<AuthenticationState> task)
@@ -90,6 +92,7 @@
         try
         {
             await LoadMenuAsync();
+            EnsureActiveGroupExpanded();
             await InvokeAsync(StateHasChanged);
         }
         catch
@@ -101,14 +104,9 @@
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
     {
         _path = NormalizePath(e.Location);
-        _expanded.Clear();
+        // Keep the open main menu; only expand the group of the active page if it is closed.
+        EnsureActiveGroupExpanded();
         _ = InvokeAsync(StateHasChanged);
-    }
-
-    protected override void OnParametersSet()
-    {
-        if (SidebarCollapsed)
-            _expanded.Clear();
     }
 
     private async Task LoadMenuAsync()
@@ -120,9 +118,16 @@
         _loading = false;
     }
 
+    private void EnsureActiveGroupExpanded()
+    {
+        var active = _menus.FirstOrDefault(m => m.HasChildren && m.Children.Any(c => IsRouteActive(c.Route)));
+        if (active is not null)
+            _expanded.Add(active.Code);
+    }
+
     private void ToggleGroup(string code)
     {
-        // Only one main menu stays open at a time.
+        // Only one main menu stays open at a time. A submenu click never closes it.
         if (_expanded.Contains(code))
         {
             _expanded.Remove(code);
@@ -190,11 +195,65 @@
     private static string GroupIcon(MenuNode root)
     {
         var name = (root.Name ?? string.Empty).ToLowerInvariant();
-        if (name.Contains("admin")) return "fa-cogs";
-        if (name.Contains("oper")) return "fa-stethoscope";
-        if (name.Contains("master")) return "fa-database";
-        if (name.Contains("report") || name.Contains("repot")) return "fa-bar-chart-o";
-        return "fa-folder-o";
+        if (name.Contains("admin")) return "bi-shield-lock-fill";
+        if (name.Contains("oper")) return "bi-heart-pulse-fill";
+        if (name.Contains("master")) return "bi-database-fill";
+        if (name.Contains("report") || name.Contains("repot")) return "bi-bar-chart-fill";
+        return "bi-folder-fill";
+    }
+
+    private static string SubIcon(MenuNode child)
+    {
+        var route = NormalizePath(child.Route);
+        var icon = route switch
+        {
+            "/account/privileges" => "bi-key-fill",
+            "/account/units" => "bi-building-fill",
+            "/account/users" => "bi-people-fill",
+            "/account/change-password" => "bi-shield-lock-fill",
+            "/account/menus" => "bi-list-nested",
+            "/account/roles" => "bi-person-badge-fill",
+            "/admin/devices" => "bi-cpu-fill",
+            "/admin/device-mapping" => "bi-diagram-3-fill",
+            "/operation/pre-registration" => "bi-person-lines-fill",
+            "/operation/pre-registration-verification" => "bi-fingerprint",
+            "/operation/registration" => "bi-person-plus-fill",
+            "/operation/authorisation" => "bi-file-earmark-check-fill",
+            "/operation/ot-verification" => "bi-shield-check",
+            "/operation/checklist-verification" => "bi-clipboard2-check-fill",
+            "/operation/counselling" => "bi-chat-square-text-fill",
+            "/operation/upload-documents" => "bi-cloud-arrow-up-fill",
+            "/operation/authorised-members" => "bi-people-fill",
+            "/operation/blood-verification" => "bi-droplet-fill",
+            "/operation/lab-testing" => "bi-clipboard2-pulse-fill",
+            "/operation/admission" => "bi-hospital-fill",
+            "/operation/appointments" => "bi-calendar2-check-fill",
+            "/masters/document-types" => "bi-file-earmark-text-fill",
+            "/masters/other" => "bi-collection-fill",
+            "/masters/doctors" => "bi-person-heart",
+            "/masters/upload-forms" => "bi-file-earmark-arrow-up-fill",
+            "/reports/search" => "bi-search",
+            "/reports/mrd" => "bi-table",
+            "/reports/list" => "bi-file-earmark-bar-graph-fill",
+            _ => string.Empty
+        };
+        if (icon.Length > 0) return icon;
+
+        var name = (child.Name ?? string.Empty).ToLowerInvariant();
+        if (name.Contains("unit")) return "bi-building-fill";
+        if (name.Contains("privil")) return "bi-key-fill";
+        if (name.Contains("user")) return "bi-people-fill";
+        if (name.Contains("password")) return "bi-shield-lock-fill";
+        if (name.Contains("menu")) return "bi-list-nested";
+        if (name.Contains("role")) return "bi-person-badge-fill";
+        if (name.Contains("device")) return "bi-cpu-fill";
+        if (name.Contains("counsel")) return "bi-chat-square-text-fill";
+        if (name.Contains("regist")) return "bi-person-plus-fill";
+        if (name.Contains("upload")) return "bi-cloud-arrow-up-fill";
+        if (name.Contains("report") || name.Contains("mrd")) return "bi-bar-chart-fill";
+        if (name.Contains("doctor")) return "bi-person-heart";
+        if (name.Contains("document")) return "bi-file-earmark-text-fill";
+        return "bi-dot";
     }
 
     public void Dispose()

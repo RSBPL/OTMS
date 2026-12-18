@@ -14,44 +14,177 @@
 <div class="ndr-page">
     <div class="ndr-legacy-breadcrumb"><i class="bi bi-people-fill"></i><span>Operation</span><i class="bi bi-chevron-right"></i><strong>Registration</strong></div>
 
+@*     <fieldset class="ndr-old-fieldset ndr-common-fields" aria-label="Registration case details">
+        <div class="row align-items-end g-3">
+
+            <!-- Unit Filter -->
+            <div class="col-md-4 col-lg-3">
+                <UnitFilter OnChanged="OnUnitChangedAsync" Bare="true" />
+            </div>
+
+            <!-- Search UHID -->
+            <div class="col-md-4 col-lg-4">
+                <label class="form-label">Search</label>
+                <select id="ndr-case"
+                        class="form-select ndr-select2 ndr-case-select"
+                        @bind="_caseSearch">
+                    <option value="">Select existing UHID</option>
+                    @foreach (var c in _caseOptions)
+                    {
+                        <option value="@c.S("CaseId")">
+                            @c.S("UhidNo") - @c.S("Name")
+                        </option>
+                    }
+                </select>
+            </div>
+
+            <!-- Search Button -->
+            <div class="col-md-auto">
+                <button class="btn btn-primary"
+                        type="button"
+                        @onclick="LoadCaseAsync"
+                        disabled="@_busy">
+                    <i class="bi bi-search me-1"></i> Search
+                </button>
+            </div>
+
+            <!-- Registration Status -->
+            @* <div class="col-md">
+                    <span class="ndr-toolbar-hint">
+                        <i class="bi bi-pencil-square me-1"></i>
+                        @(_editingCaseId is null
+                            ? "New registration"
+                            : $"Editing case {_editingCaseId}")
+                    </span>
+                </div>  
+
+            <!-- Save and Clear -->
+            <div class="col-md-auto">
+                <div class="d-flex gap-2">
+                    <button class="btn btn-success"
+                            type="button"
+                            @onclick="SaveAsync"
+                            disabled="@_busy">
+                        <i class="bi bi-save me-1"></i>
+                        @(_busy ? "Saving..." :
+                            _editingCaseId is null ? "Save" : "Update")
+                    </button>
+
+                    <button class="btn btn-outline-secondary"
+                            type="button"
+                            @onclick="ClearForm"
+                            disabled="@_busy">
+                        <i class="bi bi-eraser me-1"></i> Clear
+                    </button>
+                </div>
+            </div>
+
+        </div>
+    </fieldset>
+ *@    
+ 
     @* <fieldset class="ndr-old-fieldset ndr-search-fieldset"> *@
     @* <legend>Search</legend> *@
-    <div class="col-md-4 col-lg-3">
-        <UnitFilter OnChanged="OnUnitChangedAsync" Bare="true" />
-    </div>
-    <div class="col-md-4 col-lg-3">
-    Search
-        <select id="ndr-case" class="form-select ndr-select2 ndr-case-select" @bind="_caseSearch">
-            <option value="">Select existing UHID</option>@foreach (var c in _caseOptions){
-            <option value="@c.S("CaseId")">@c.S("UhidNo") - @c.S("Name")</option>
-        }
+    @* <div class="card">
+        <div class="card-body">
+             <div class="col-md-4 col-lg-3">
+                <UnitFilter OnChanged="OnUnitChangedAsync" Bare="true" />
+            </div>
+            <div class="col-md-4 col-lg-3">
+                Search
+                <select id="ndr-case" class="form-select ndr-select2 ndr-case-select" @bind="_caseSearch">
+                    <option value="">Select existing UHID</option>@foreach (var c in _caseOptions){
+                    <option value="@c.S("CaseId")">@c.S("UhidNo") - @c.S("Name")</option>
+                }
+            </div>
+        </div>
     </div>
     <div class="ndr-toolbar">
         @* <div class="ndr-unit-filter">
             <UnitFilter OnChanged="OnUnitChangedAsync" Bare="true" />
         </div> *@
-@*         <div class="ndr-search-label"><i class="bi bi-search"></i><span>Search</span></div>
- *@        <div class="ndr-search-control">
-            @* <select id="ndr-case" class="form-select ndr-select2 ndr-case-select" @bind="_caseSearch">
+        @*         <div class="ndr-search-label"><i class="bi bi-search"></i><span>Search</span></div>
+       <div class="ndr-search-control">
+        @* <select id="ndr-case" class="form-select ndr-select2 ndr-case-select" @bind="_caseSearch">
                 <option value="">Select existing UHID</option>@foreach (var c in _caseOptions){
                 <option value="@c.S("CaseId")">@c.S("UhidNo") - @c.S("Name")</option>
             } 
-        </select>*@
+        </select> 
         <button class="btn btn-primary" type="button" @onclick="LoadCaseAsync" disabled="@_busy"><i class="bi bi-search me-1"></i>Search</button>
     </div>
     <span class="ndr-toolbar-hint"><i class="bi bi-pencil-square me-1"></i>@(_editingCaseId is null ? "New registration" : $"Editing case {_editingCaseId}")</span>
     <div class="ndr-toolbar-actions"><button class="btn btn-success" type="button" @onclick="SaveAsync" disabled="@_busy"><i class="bi bi-save me-1"></i>@(_busy ? "Saving..." : _editingCaseId is null ? "Save" : "Update")</button><button class="btn btn-outline-secondary" type="button" @onclick="ClearForm" disabled="@_busy"><i class="bi bi-eraser me-1"></i>Clear</button></div>
-</div>
+</div> 
 @* </fieldset> *@
 
-<fieldset class="ndr-old-fieldset ndr-common-fields" aria-label="Registration case details">
+    <fieldset class="ndr-old-fieldset ndr-common-fields" aria-label="Registration case details" style="margin-top: -1%;margin-bottom: 7px;">
     <div class="row align-items-end">
-<div class="col-lg-4 col-md-6">
-    <label class="form-label">Consultant Name <b>*</b></label><select id="ndr-consultant" class="form-select ndr-select2" @bind="_r.Consultant">
-    <option value="">Select consultant</option>@foreach(var d in _consultants){
-    <option value="@d.S("Id")">@d.S("Name")</option>
-}
-</select>
+            <!-- Unit Filter -->
+            <div class="col-md-4 col-lg-3">
+                <UnitFilter OnChanged="OnUnitChangedAsync" Bare="true" />
+            </div>
+
+            <!-- Search UHID -->
+            <div class="col-md-4 col-lg-4">
+                <label class="form-label">Search</label>
+                <select id="ndr-case"
+                        class="form-select ndr-select2 ndr-case-select"
+                        @bind="_caseSearch">
+                    <option value="">Select existing UHID</option>
+                    @foreach (var c in _caseOptions)
+                    {
+                        <option value="@c.S("CaseId")">
+                            @c.S("UhidNo") - @c.S("Name")
+                        </option>
+                    }
+                </select>
+            </div>
+
+            <!-- Search Button -->
+            <div class="col-md-auto">
+                <button class="btn btn-primary"
+                        type="button"
+                        @onclick="LoadCaseAsync"
+                        disabled="@_busy">
+                    <i class="bi bi-search me-1"></i> Search
+                </button>
+            </div>
+ 
+
+            <!-- Save and Clear -->
+            <div class="col-md-auto">
+                <div class="d-flex gap-2">
+                    <button class="btn btn-success"
+                            type="button"
+                            @onclick="SaveAsync"
+                            disabled="@_busy">
+                        <i class="bi bi-save me-1"></i>
+                        @(_busy ? "Saving..." :
+                            _editingCaseId is null ? "Save" : "Update")
+                    </button>
+
+                    <button class="btn btn-outline-secondary"
+                            type="button"
+                            @onclick="ClearForm"
+                            disabled="@_busy">
+                        <i class="bi bi-eraser me-1"></i> Clear
+                    </button>
+
+                    <button class="btn btn-danger"
+                            type="button"
+                            @onclick="OpenDeleteModal"
+                            disabled="@_busy">
+                        <i class="bi bi-trash me-1"></i> Delete
+                    </button>
+                </div>
+            </div>
+
+        <div class="col-lg-3 col-md-3">
+            <label class="form-label">Consultant Name <b>*</b></label><select id="ndr-consultant" class="form-select ndr-select2" @bind="_r.Consultant">
+            <option value="">Select consultant</option>@foreach(var d in _consultants){
+            <option value="@d.S("Id")">@d.S("Name")</option>
+        }
+    </select>
 </div>
 <div class="col-lg-4 col-md-6">
     <label class="form-label">Surgeon / Physician Name <b>*</b></label><select id="ndr-physician" class="form-select ndr-select2" @bind="_r.Physician">
@@ -60,7 +193,7 @@
 }
 </select>
 </div>
-<div class="col-lg-4 col-md-6"><label class="form-label">Remarks</label><textarea class="form-control" rows="1" @bind="_r.Remarks" placeholder="Registration remarks" style="height: 39px;"></textarea></div>
+<div class="col-lg-5 col-md-6"><label class="form-label">Remarks</label><textarea class="form-control" rows="1" @bind="_r.Remarks" placeholder="Registration remarks" style="height: 39px;"></textarea></div>
 </div>
 </fieldset>
 
@@ -77,14 +210,47 @@
         <div class="ndr-card-body">
             <div class="row align-items-end ">
                 <div class="col-lg-5">
-                    <label class="form-label">Recipient UHID <b>*</b></label><div class="input-group">
-                    <input id="ndr-ruhid" class="form-control" @bind="_r.Uhid" @bind:event="oninput" list="ndr-uhids" placeholder="Enter or select patient UHID" disabled="@(_editingCaseId is not null)" /><datalist id="ndr-uhids">
-                    @foreach (var s in _uhidHints)
-                    {
-                        <option value="@s.S("UhidNo")">@s.S("Name")</option>
-                    }
-                </datalist><button class="btn btn-outline-primary" type="button" @onclick="LookupRecipientAsync" disabled="@(_busy || _editingCaseId is not null)"><i class="bi bi-search me-1"></i>Find patient</button>
-            </div>
+                    <label class="form-label">Recipient UHID <b>*</b></label>
+                    <div class="pr-autocomplete">
+                        <div class="input-group">
+                            <input id="ndr-ruhid" class="form-control" @bind="_r.Uhid" @bind:event="oninput" @bind:after="OnRecipientUhidChangedAsync"
+                                   @onfocus="OpenRecipientUhidSuggestions" @onblur="HideRecipientUhidSuggestions"
+                                   placeholder="Enter or select patient UHID" disabled="@(_editingCaseId is not null)" />
+                            <button class="btn btn-outline-primary" type="button" @onclick="LookupRecipientAsync" disabled="@(_busy || _editingCaseId is not null)"><i class="bi bi-search me-1"></i>Find patient</button>
+                        </div>
+                        @if (_showUhidSuggestions && _editingCaseId is null)
+                        {
+                            <div class="pr-autocomplete-menu" role="listbox" aria-label="Matching UHIDs">
+                                @if (_loadingUhidSuggestions)
+                                {
+                                    <div class="pr-autocomplete-status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Searching UHIDs…</div>
+                                }
+                                else if (_uhidSuggestions.Count == 0)
+                                {
+                                    <div class="pr-autocomplete-status">No matching UHIDs found.</div>
+                                }
+                                else
+                                {
+                                    @foreach (var suggestion in _uhidSuggestions)
+                                    {
+                                        <button type="button" class="pr-autocomplete-option" role="option"
+                                                @onmousedown:preventDefault="true"
+                                                @onclick="() => SelectRecipientUhidSuggestion(suggestion)">
+                                            <span class="pr-autocomplete-avatar"><i class="bi bi-person" aria-hidden="true"></i></span>
+                                            <span class="pr-autocomplete-details">
+                                                <strong>@suggestion.S("UhidNo")</strong>
+                                                <small>@(string.IsNullOrWhiteSpace(suggestion.S("Name")) ? "Patient name unavailable" : suggestion.S("Name"))</small>
+                                            </span>
+                                            @if (!string.IsNullOrWhiteSpace(suggestion.S("MobileNo")))
+                                            {
+                                                <span class="pr-autocomplete-mobile">@suggestion.S("MobileNo")</span>
+                                            }
+                                        </button>
+                                    }
+                                }
+                            </div>
+                        }
+                    </div>
         </div>
         @*                 <div class="col-lg-7"><div class="ndr-hint"><i class="bi bi-database-check"></i> Patient lookup uses <strong>OTMS_Blazor.dbo.TBLPATIENT</strong>.</div></div>
  *@
@@ -223,41 +389,44 @@
             }
             @if (_availableDonorParts.Count == 0 && _donors.Count == 0)
             {
-@*                 <div class="ndr-readonly-note"><i class="bi bi-info-circle me-1"></i>Choose the body parts on <strong>Recipient's Detail</strong> first, then add one donor for each selected part.</div>
+                @*                 <div class="ndr-readonly-note"><i class="bi bi-info-circle me-1"></i>Choose the body parts on <strong>Recipient's Detail</strong> first, then add one donor for each selected part.</div>
  *@            }
-            <div class="ndr-donor-toolbar">
-                <div class="ndr-donor-uhid">
-                    <label class="form-label">Donor UHID <b>*</b></label>
-                    <div class="input-group">
-                        <input id="ndr-duhid" class="form-control" @bind="_d.Uhid" @bind:event="oninput" placeholder="Enter donor UHID" />
-                        <button class="btn btn-primary" type="button" @onclick="LookupDonorAsync"><i class="bi bi-search me-1"></i>Search</button>
+                <div class="ndr-donor-toolbar">
+                    <div class="ndr-donor-uhid">
+                        <label class="form-label">Donor UHID <b>*</b></label>
+                        <div class="input-group">
+                            <input id="ndr-duhid" class="form-control" @bind="_d.Uhid" @bind:event="oninput" placeholder="Enter donor UHID" />
+                            <button class="btn btn-primary" type="button" @onclick="LookupDonorAsync"><i class="bi bi-search me-1"></i>Search</button>
+                        </div>
+                    </div>
+                    <label class="ndr-switch">
+                        <input type="checkbox" @bind="_d.SearchByMobile" />
+                        <span class="ndr-switch-track"><span class="ndr-switch-thumb"></span></span>
+                        <span class="ndr-switch-text">Search mobile number</span>
+                    </label>
+                    <div class="ndr-donor-actions">
+                        <button class="btn btn-success" type="button" @onclick="AddDonor"><i class="bi bi-plus-lg me-1"></i>Add</button>
+                        <button class="btn btn-light ndr-collapse-btn" type="button" title="Collapse Up/Down" @onclick="() => _donorDetailsOpen = !_donorDetailsOpen">
+                            <i class="bi @(_donorDetailsOpen ? "bi-chevron-double-up" : "bi-chevron-double-down")" aria-hidden="true"></i>
+                        </button>
                     </div>
                 </div>
-                <label class="ndr-switch">
-                    <input type="checkbox" @bind="_d.SearchByMobile" />
-                    <span class="ndr-switch-track"><span class="ndr-switch-thumb"></span></span>
-                    <span class="ndr-switch-text">Search mobile number</span>
-                </label>
-                <div class="ndr-donor-actions">
-                    <button class="btn btn-success" type="button" @onclick="AddDonor"><i class="bi bi-plus-lg me-1"></i>Add</button>
-                    <button class="btn btn-light ndr-collapse-btn" type="button" title="Collapse Up/Down" @onclick="() => _donorDetailsOpen = !_donorDetailsOpen">
-                        <i class="bi @(_donorDetailsOpen ? "bi-chevron-double-up" : "bi-chevron-double-down")" aria-hidden="true"></i>
-                    </button>
-                </div>
-            </div>
-            @if (_donorDetailsOpen)
-            {
-                @* <div class="ndr-subcard mt-2"> *@
+                @if (_donorDetailsOpen)
+                {
+                    @* <div class="ndr-subcard mt-2"> *@
                     <div class="row ">
                         <div class="col-md-3"><label class="form-label">Name <b>*</b></label><input id="ndr-dname" class="form-control" @bind="_d.Name" /></div>
                         <div class="col-md-3"><label class="form-label">Guardian relation</label><select class="form-select ndr-select2" @bind="_d.Guardian"><option value="Father's">Father</option><option value="Mother's">Mother</option><option value="Husband's">Husband</option><option value="Wife's">Wife</option></select></div>
                         <div class="col-md-3"><label class="form-label">Father / mother / husband name <b>*</b></label><input id="ndr-dfather" class="form-control" @bind="_d.FatherName" /></div>
                         <div class="col-md-3"><label class="form-label">Gender <b>*</b></label><select id="ndr-dgender" class="form-select ndr-select2" @bind="_d.Gender"><option value="">Select gender</option><option>MALE</option><option>FEMALE</option><option>OTHER</option></select></div>
                         <div class="col-md-3"><label class="form-label">Date of birth <b>*</b></label><DatePicker InputId="ndr-ddod" @bind-Value="_d.Dob" /></div>
-                        <div class="col-md-3"><label class="form-label">Blood group <b>*</b></label><select id="ndr-dblood" class="form-select ndr-select2" @bind="_d.BloodGroup"><option value="">Select blood group</option>@foreach (var b in BloodGroups){
+                        <div class="col-md-3">
+                            <label class="form-label">Blood group <b>*</b></label><select id="ndr-dblood" class="form-select ndr-select2" @bind="_d.BloodGroup">
+                            <option value="">Select blood group</option>@foreach (var b in BloodGroups){
                             <option>@b</option>
                         }
-                    </select></div>
+                    </select>
+                </div>
                 <div class="col-md-3"><label class="form-label">Mobile no. <b>*</b></label><input id="ndr-dmobile" class="form-control" @bind="_d.MobileNo" /></div>
                 <div class="col-md-3"><label class="form-label">Residential phone no.</label><input class="form-control" @bind="_d.ResidentialPhone" /></div>
                 <div class="col-md-3"><label class="form-label">Email ID</label><input id="ndr-demail" class="form-control" type="email" @bind="_d.Email" /></div>
@@ -267,10 +436,13 @@
                 <div class="col-md-2"><label class="form-label">Election card no.</label><input class="form-control" @bind="_d.ElectionCard" /></div>
                 <div class="col-md-2"><label class="form-label">Passport no.</label><input class="form-control" @bind="_d.Passport" /></div>
                 <div class="col-md-2"><label class="form-label">Relationship with recipient </label><input id="ndr-drel" class="form-control" @bind="_d.Relationship" /></div>
-                <div class="col-md-2"><label class="form-label">Body part <b>*</b></label><select id="ndr-dpart" class="form-select ndr-select2" @bind="_d.BodyPartId"><option value="0">Select body part</option>@foreach (var b in _availableDonorParts){
+                <div class="col-md-2">
+                    <label class="form-label">Body part <b>*</b></label><select id="ndr-dpart" class="form-select ndr-select2" @bind="_d.BodyPartId">
+                    <option value="0">Select body part</option>@foreach (var b in _availableDonorParts){
                     <option value="@b.I("BodyPartId")">@b.S("BodyPart")</option>
                 }
-            </select></div>
+            </select>
+        </div>
         <div class="col-md-2"><label class="form-label">Reason to donate</label><input class="form-control" @bind="_d.ReasonToDonate" /></div>
         <div class="col-md-2"><label class="form-label">Permanent address <b>*</b></label><input id="ndr-daddress" class="form-control" @bind="_d.Address" /></div>
         <div class="col-md-2"><label class="form-label">Country</label><input class="form-control" @bind="_d.Nationality" /></div>
@@ -293,9 +465,9 @@
         <div class="col-md-2" hidden="hidden"><label class="form-label">Year (iii)</label><input class="form-control" @bind="_d.ThirdYear" /></div>
         <div class="col-md-2" hidden="hidden"><label class="form-label">Income</label><input class="form-control" @bind="_d.IncomeThirdYear" /></div>
     </div>
-@* </div>
+    @* </div>
  *@            }
-        }
+}
 </div>
 }
 
@@ -410,6 +582,32 @@
             }
         </div>
     </div>
+}
+
+@if (_deleteOpen)
+{
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="ndrDeleteTitle">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="ndrDeleteTitle">Delete case ?</h5>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="CloseDeleteModal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-3">Delete case <strong>@_deleteCaseId</strong>? This action cannot be undone.</p>
+                    <label class="form-label">Password <b>*</b></label>
+                    <input type="password" class="form-control" placeholder="Enter password" autocomplete="off" @bind="_deletePassword" @bind:event="oninput" />
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" @onclick="CloseDeleteModal" disabled="@_deleteBusy">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="DeleteCaseAsync" disabled="@_deleteBusy">
+                        <i class="bi bi-trash me-1"></i>@(_deleteBusy ? "Deleting..." : "Delete Case")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="modal-backdrop fade show"></div>
 }
 
 </div>
@@ -1193,7 +1391,9 @@
     private List<Row> _bodyParts = new();
     private List<Row> _consultants = new();
     private List<Row> _physicians = new();
-    private List<Row> _uhidHints = new();
+    private List<Row> _uhidSuggestions = new();
+    private bool _showUhidSuggestions, _loadingUhidSuggestions;
+    private int _uhidSuggestionRequest;
     private List<Row> _existingDonors = new();
     private List<Row> _existingKin = new();
     private HashSet<int> _selectedBodyPartIds = new();
@@ -1204,6 +1404,8 @@
     private string? _editingCaseId;
     private string _errorText = "", _successText = "";
     private string? _pendingFocusId;
+    private bool _deleteOpen, _deleteBusy;
+    private string _deletePassword = "", _deleteCaseId = "";
 
     // Puts the cursor on the control that failed validation and opens Select2 dropdowns.
     private void Fail(string message, string? tab = null, string? focusId = null)
@@ -1243,8 +1445,74 @@
     {
         _r.Reset(); _d.Clear(); _k.Clear(); _donors.Clear(); _kin.Clear(); _selectedBodyPartIds.Clear();
         _existingDonors.Clear(); _existingKin.Clear(); _caseSearch = ""; _editingCaseId = null;
-        _kinAvailable = true; _activeTab = "recipient"; _error = ""; _success = ""; _uhidHints.Clear();
+        _kinAvailable = true; _activeTab = "recipient"; _error = ""; _success = "";
+        ++_uhidSuggestionRequest; _uhidSuggestions.Clear(); _showUhidSuggestions = false; _loadingUhidSuggestions = false;
         _donorDetailsOpen = false; _kinDetailsOpen = false;
+        _deleteOpen = false; _deletePassword = ""; _deleteCaseId = "";
+    }
+
+    private void OpenDeleteModal()
+    {
+        _error = ""; _success = "";
+        var selected = (_caseSearch ?? string.Empty).Trim();
+        var caseId = _caseOptions.Any(c => string.Equals(c.S("CaseId"), selected, StringComparison.OrdinalIgnoreCase))
+            ? selected
+            : (_editingCaseId ?? selected);
+        if (string.IsNullOrWhiteSpace(caseId))
+        {
+            Fail("Search CaseId to delete", "recipient", "ndr-case");
+            return;
+        }
+        _deleteCaseId = caseId.Trim();
+        _deletePassword = "";
+        _deleteOpen = true;
+    }
+
+    private void CloseDeleteModal()
+    {
+        if (_deleteBusy) return;
+        _deleteOpen = false; _deletePassword = ""; _deleteCaseId = "";
+    }
+
+    private async Task DeleteCaseAsync()
+    {
+        if (_deleteBusy) return;
+        _error = ""; _success = "";
+        if (string.IsNullOrWhiteSpace(_deletePassword))
+        {
+            _error = "Enter password";
+            return;
+        }
+        var caseId = (_deleteCaseId ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(caseId))
+        {
+            _deleteOpen = false;
+            Fail("Search CaseId to delete", "recipient", "ndr-case");
+            return;
+        }
+        _deleteBusy = true;
+        try
+        {
+            var result = await Repo.DeleteRegistrationCaseAsync(caseId, _deletePassword);
+            _deleteOpen = false; _deletePassword = ""; _deleteCaseId = ""; _deleteBusy = false;
+            if (result.Contains("SUCCESSFULLY", StringComparison.OrdinalIgnoreCase))
+            {
+                ClearForm();
+                try { _caseOptions = await Repo.RegistrationCaseOptionsAsync(Units.SelectedUnit); }
+                catch { }
+                _success = result;
+            }
+            else
+            {
+                _error = string.IsNullOrWhiteSpace(result) ? "Case could not be deleted." : result;
+            }
+        }
+        catch (Exception ex)
+        {
+            _deleteOpen = false; _deletePassword = ""; _deleteCaseId = "";
+            _error = "Delete failed: " + ex.Message;
+        }
+        finally { _deleteBusy = false; }
     }
 
     private bool _select2Ready;
@@ -1341,14 +1609,71 @@
         catch (Exception ex) { _error = "Could not load case: " + ex.Message; }
     }
 
+    private async Task OnRecipientUhidChangedAsync()
+    {
+        var request = ++_uhidSuggestionRequest;
+        var prefix = (_r.Uhid ?? string.Empty).Trim();
+        if (_editingCaseId is not null || prefix.Length < 2)
+        {
+            _uhidSuggestions.Clear();
+            _showUhidSuggestions = false;
+            _loadingUhidSuggestions = false;
+            return;
+        }
+
+        _loadingUhidSuggestions = true;
+        _showUhidSuggestions = true;
+        try
+        {
+            await Task.Delay(220);
+            if (request != _uhidSuggestionRequest || _editingCaseId is not null || prefix != (_r.Uhid ?? string.Empty).Trim()) return;
+            var matches = await Repo.SearchPatientUhidSuggestionsAsync(prefix, 8, Units.SelectedUnit);
+            if (request != _uhidSuggestionRequest || _editingCaseId is not null || prefix != (_r.Uhid ?? string.Empty).Trim()) return;
+            _uhidSuggestions = matches;
+            _showUhidSuggestions = true;
+        }
+        catch
+        {
+            if (request == _uhidSuggestionRequest) _uhidSuggestions.Clear();
+        }
+        finally
+        {
+            if (request == _uhidSuggestionRequest) _loadingUhidSuggestions = false;
+        }
+    }
+
+    private void OpenRecipientUhidSuggestions()
+    {
+        if (_editingCaseId is not null) return;
+        if ((_r.Uhid ?? string.Empty).Trim().Length < 2) return;
+        _showUhidSuggestions = true;
+    }
+
+    private async Task HideRecipientUhidSuggestions()
+    {
+        await Task.Delay(180);
+        if (!_showUhidSuggestions) return;
+        _showUhidSuggestions = false;
+        ++_uhidSuggestionRequest;
+        _loadingUhidSuggestions = false;
+    }
+
+    private async Task SelectRecipientUhidSuggestion(Row suggestion)
+    {
+        _r.Uhid = suggestion.S("UhidNo");
+        _showUhidSuggestions = false;
+        _loadingUhidSuggestions = false;
+        ++_uhidSuggestionRequest;
+        await LookupRecipientAsync();
+    }
+
     private async Task LookupRecipientAsync()
     {
         _error = "";
-        var uhid = _r.Uhid.Trim();
+        var uhid = (_r.Uhid ?? string.Empty).Trim();
         if (uhid.Length < 2) { Fail("Enter a recipient UHID first.", "recipient", "ndr-ruhid"); return; }
         try
         {
-            _uhidHints = await Repo.SearchPatientUhidSuggestionsAsync(uhid, 8, Units.SelectedUnit);
             var patient = await Repo.LookupPatientByUhidAsync(uhid, Units.SelectedUnit);
             if (patient is null) { Fail("No matching patient was found in OTMS_Blazor.", "recipient", "ndr-ruhid"); return; }
             _r.Uhid = patient.S("UhidNo"); _r.Name = patient.S("Name"); _r.FatherName = patient.S("GuardianName");

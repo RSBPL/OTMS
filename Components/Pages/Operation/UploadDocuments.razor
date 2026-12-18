@@ -15,12 +15,15 @@
 
 <PageHeader Title="Upload Documents" />
 
-<UnitFilter OnChanged="OnUnitChangedAsync" />
-
+@* <UnitFilter OnChanged="OnUnitChangedAsync" />
+ *@
 <div class="upd-page">
     <div class="upd-toolbar">
         <div class="row g-3 align-items-end">
-            <div class="col-lg-4">
+            <div class="col-md-3 col-lg-3">
+                <UnitFilter OnChanged="OnUnitChangedAsync" Bare="true" />
+            </div>
+            <div class="col-lg-3">
                 <label class="form-label" for="updCase">Case ID</label>
                 <select id="updCase" class="form-select" @bind="_caseId" @bind:after="OnCaseSelectedAsync"
                         disabled="@(_loadingOptions || _loading)">
@@ -36,7 +39,7 @@
                 }
             </div>
 
-            <div class="col-lg-3">
+            <div class="col-lg-2">
                 <label class="form-label" for="updTransplant">Transplant</label>
                 <select id="updTransplant" class="form-select" @bind="_donorId" @bind:after="OnTransplantChanged"
                         disabled="@(_transplants.Count == 0 || _loading)">
@@ -51,7 +54,7 @@
                 </select>
             </div>
 
-            <div class="col-lg-5 d-flex flex-wrap align-items-center gap-2">
+            <div class="col-lg-4 d-flex flex-wrap align-items-center gap-2">
                 <button type="button" class="btn btn-primary upd-action-btn" @onclick="SearchAsync" disabled="@_loading">
                     <i class="fa fa-search" aria-hidden="true"></i> Search
                 </button>

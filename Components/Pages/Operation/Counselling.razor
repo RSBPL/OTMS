@@ -13,19 +13,23 @@
 
 <PageHeader Title="Counselling" />
 
-<UnitFilter OnChanged="OnUnitChangedAsync" />
-
+@* <UnitFilter OnChanged="OnUnitChangedAsync" />
+ *@
 <div class="cns-page">
     <div class="cns-toolbar">
         <div class="row g-3 align-items-end">
-            <div class="col-lg-4">
+            <div class="col-md-4 col-lg-3">
+                <UnitFilter OnChanged="OnUnitChangedAsync" Bare="true" />
+            </div>
+            <div class="col-lg-3">
                 <label class="form-label" for="cnsCase">UHID</label>
                 <select id="cnsCase" class="form-select" @bind="_caseId" @bind:after="OnCaseSelectedAsync"
                         disabled="@(_loadingOptions || _loading)">
                     <option value="">Select Case ID---</option>
                     @foreach (var option in _caseOptions)
                     {
-                        <option value="@option.S("CaseId")">@CaseOptionText(option)</option>
+                        var caseKey = option.S("CaseId");
+                        <option value="@caseKey" @key="caseKey">@CaseOptionText(option)</option>
                     }
                 </select>
                 @if (_loadingOptions)
@@ -49,17 +53,17 @@
                 </select>
             </div>
 
-            <div class="col-lg-5 d-flex flex-wrap align-items-center gap-2">
+            <div class="col-lg-3 d-flex flex-wrap align-items-center gap-2">
                 <button type="button" class="btn btn-primary cns-action-btn" @onclick="LoadCaseAsync" disabled="@_loading">
                     <i class="fa fa-search" aria-hidden="true"></i> Search
                 </button>
                 <button type="button" class="btn btn-outline-secondary cns-action-btn" @onclick="ClearAsync" disabled="@_loading">
                     <i class="fa fa-eraser" aria-hidden="true"></i> Clear
                 </button>
-                @if (_caseId.Length > 0)
+               @*  @if (_caseId.Length > 0)
                 {
                     <span class="cns-case-chip"><i class="fa fa-folder-open-o" aria-hidden="true"></i> Case @_caseId</span>
-                }
+                } *@
             </div>
         </div>
 

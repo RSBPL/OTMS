@@ -7,59 +7,91 @@
   }
   function hasJq() { return !!(window.jQuery && window.jQuery.fn && window.jQuery.fn.select2); }
 
+  function initOne(el) {
+    var $ = window.jQuery;
+    if (el.classList.contains('no-select2')) return false;
+    if (el.getAttribute('data-no-select2') === 'true') return false;
+
+    // If a previous Select2 wrapper was destroyed by a Blazor re-render, re-create it.
+    if ($(el).data('select2') && !el.classList.contains('select2-hidden-accessible')) {
+      try { $(el).select2('destroy'); } catch (_) { }
+    }
+    if ($(el).data('select2')) return false;
+
+    var inModal = !!el.closest('.modal');
+    var parent = inModal ? $(el.closest('.modal-content')) : $(document.body);
+    var placeholderOption = el.querySelector('option[value=""]');
+    var placeholder = placeholderOption ? (placeholderOption.textContent || '').trim() : 'Select';
+    if (!placeholder) placeholder = 'Select';
+
+    try {
+      $(el).select2({
+        width: '100%',
+        minimumResultsForSearch: 0,
+        dropdownParent: parent,
+        placeholder: placeholder,
+        allowClear: false,
+        dropdownAutoWidth: false,
+        selectionCssClass: 'otms-select2-selection',
+        dropdownCssClass: 'otms-select2-dropdown'
+      });
+    } catch (_) { return false; }
+
+    $(el).off('change.otmsSelect2').on('change.otmsSelect2', function () {
+      // Bridge Select2's jQuery-only change to a native event Blazor can hear,
+      // guarded so re-dispatching cannot bounce back into this handler.
+      if (el.__otmsChangeBridge) return;
+      el.__otmsChangeBridge = true;
+      try { el.dispatchEvent(new Event('change', { bubbles: true })); }
+      finally { el.__otmsChangeBridge = false; }
+    });
+    return true;
+  }
+
   function init(root) {
     if (!hasJq()) return 0;
-    var $ = window.jQuery;
     var count = 0;
     allSelects(root).forEach(function (el) {
-      if (el.classList.contains('no-select2')) return;
-      if (el.getAttribute('data-no-select2') === 'true') return;
-
-      // If a previous Select2 wrapper was destroyed by a Blazor re-render, re-create it.
-      if ($(el).data('select2') && !el.classList.contains('select2-hidden-accessible')) {
-        try { $(el).select2('destroy'); } catch (_) { }
-      }
-      if ($(el).data('select2')) return;
-
-      var inModal = !!el.closest('.modal');
-      var parent = inModal ? $(el.closest('.modal-content')) : $(document.body);
-      var placeholderOption = el.querySelector('option[value=""]');
-      var placeholder = placeholderOption ? (placeholderOption.textContent || '').trim() : 'Select';
-      if (!placeholder) placeholder = 'Select';
-
-      try {
-        $(el).select2({
-          width: '100%',
-          minimumResultsForSearch: 0,
-          dropdownParent: parent,
-          placeholder: placeholder,
-          allowClear: false,
-          dropdownAutoWidth: false,
-          selectionCssClass: 'otms-select2-selection',
-          dropdownCssClass: 'otms-select2-dropdown'
-        });
-        count++;
-      } catch (_) { return; }
-
-      $(el).off('change.otmsSelect2').on('change.otmsSelect2', function () {
-        // Bridge Select2's jQuery-only change to a native event Blazor can hear,
-        // guarded so re-dispatching cannot bounce back into this handler.
-        if (el.__otmsChangeBridge) return;
-        el.__otmsChangeBridge = true;
-        try { el.dispatchEvent(new Event('change', { bubbles: true })); }
-        finally { el.__otmsChangeBridge = false; }
-      });
+      if (initOne(el)) count++;
     });
     return count;
   }
 
+  function optionSignature(el) {
+    var opts = el.options;
+    var n = opts.length;
+    var h1 = n;
+    var h2 = 0;
+    for (var i = 0; i < n; i++) {
+      var t = (opts[i].value || '') + '\u0001' + (opts[i].text || '');
+      for (var j = 0; j < t.length; j++) h1 = (h1 * 31 + t.charCodeAt(j)) | 0;
+      h2 = (h2 * 17 + (opts[i].value || '').length) | 0;
+    }
+    return n + ':' + h1 + ':' + h2;
+  }
+
   var lastSelectValues = new WeakMap();
+  var lastOptionSignatures = new WeakMap();
   function refresh() {
     if (!hasJq()) return;
     init(document);
     var $ = window.jQuery;
     allSelects(document).forEach(function (el) {
       if (!$(el).data('select2')) return;
+      var sig = optionSignature(el);
+      var prevSig = lastOptionSignatures.get(el);
+      lastOptionSignatures.set(el, sig);
+
+      // Blazor replaces <option> nodes when the Unit changes. Select2 keeps the
+      // old option cache, so rebuild it to show the options of the new unit.
+      if (prevSig !== undefined && prevSig !== sig) {
+        try { $(el).select2('destroy'); } catch (_) { }
+        initOne(el);
+        lastSelectValues.set(el, el.value);
+        try { $(el).trigger('change.select2'); } catch (_) { }
+        return;
+      }
+
       // Only refresh Select2 when the underlying value changed.
       // Re-triggering on every mutation caused Blazor change handlers to fire
       // repeatedly and made pages blink.

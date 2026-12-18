@@ -13,12 +13,15 @@
 
 <PageHeader Title="Authorisation" />
 
-<UnitFilter OnChanged="OnUnitChangedAsync" />
-
+@* <UnitFilter OnChanged="OnUnitChangedAsync" />
+ *@
 <div class="card mb-1" style="overflow:visible;">
     <div class="card-body">
         <div class="row g-3 align-items-end">
-            <div class="col-lg-5">
+            <div class="col-md-4 col-lg-3">
+                <UnitFilter OnChanged="OnUnitChangedAsync" Bare="true" />
+            </div>
+            <div class="col-lg-3">
                 <label class="form-label" for="authCase">UHID</label>
                 <select id="authCase" class="form-select" @bind="_caseId" @bind:after="OnCaseSelectedAsync"
                         disabled="@(_loadingOptions || _loading)">
@@ -38,7 +41,7 @@
                 }
             </div>
 
-            <div class="col-lg-4">
+            <div class="col-lg-3">
                 <label class="form-label" for="authTransplant">Transplant</label>
                 <select id="authTransplant" class="form-select" @bind="_donorId" @bind:after="OnTransplantChangedAsync"
                         disabled="@(_transplants.Count == 0 || _loading)">
